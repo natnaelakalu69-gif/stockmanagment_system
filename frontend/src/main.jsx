@@ -253,8 +253,8 @@ function App() {
 function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
   const setup = mode === 'setup';
   const [form, setForm] = useState(() => setup
-    ? { username: 'admin', password: '123', confirm: '123' }
-    : { username: '', password: '', confirm: '' });
+    ? { username: import.meta.env.DEV ? 'admin' : '', password: import.meta.env.DEV ? '123' : '', confirm: import.meta.env.DEV ? '123' : '', setupKey: '' }
+    : { username: '', password: '', confirm: '', setupKey: '' });
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   async function submit(event) {
@@ -266,6 +266,9 @@ function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
       const session = await api(setup ? '/auth/setup' : '/auth/login', {
         method: 'POST',
         auth: false,
+        headers: setup && form.setupKey
+          ? { 'X-Initial-Admin-Setup-Key': form.setupKey }
+          : {},
         body: JSON.stringify({ username: form.username, password: form.password }),
       });
       await onSuccess(session);
@@ -280,7 +283,7 @@ function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
       <form className="auth-card" onSubmit={submit}>
         <div className="auth-brand"><Package size={28} /><span>Construction Inventory</span></div>
         <h1>{mode === 'error' ? 'Service unavailable' : setup ? 'Set up administrator' : 'Sign in'}</h1>
-        <p>{setup ? 'Create the first administrator account. This one-time setup is only available from this computer.' : 'Sign in to manage building materials and stock.'}</p>
+        <p>{setup ? 'Create the first administrator account.' : 'Sign in to manage building materials and stock.'}</p>
         {mode === 'error' ? <>
           <div className="form-error">{serviceError}</div>
           <button type="button" className="primary" onClick={onRetry}>Retry connection</button>
@@ -288,7 +291,11 @@ function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
           {serviceError && <div className="form-error">{serviceError}</div>}
           <label>Username<input required autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} /></label>
           <label>Password<input required type="password" autoComplete={setup ? 'new-password' : 'current-password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
-          {setup && <><label>Confirm password<input required type="password" autoComplete="new-password" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} /></label><small>Use at least 3 characters.</small></>}
+          {setup && <>
+            <label>Confirm password<input required type="password" autoComplete="new-password" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} /></label>
+            <label>Deployment setup key (Vercel)<input type="password" autoComplete="off" value={form.setupKey} onChange={(event) => setForm({ ...form, setupKey: event.target.value })} /></label>
+            <small>Use at least 3 characters. Enter the deployment setup key when prompted for Vercel setup.</small>
+          </>}
           {error && <div className="form-error" role="alert">{error}</div>}
           <button className="primary" disabled={saving}>{saving ? 'Please wait…' : setup ? 'Create administrator' : 'Sign in'}</button>
         </>}

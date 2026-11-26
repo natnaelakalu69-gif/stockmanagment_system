@@ -14,8 +14,8 @@ A full-stack stock/material control system for construction projects.
 - Neon PostgreSQL database, REST API, and responsive React frontend
 
 ## Requirements
-- Node.js 20+
-- PostgreSQL database
+- Node.js 20.19+
+- PostgreSQL database (the production deployment can use Neon)
 
 ## Run backend
 Create `backend/.env` from `.env.example` and set `DATABASE_URL` to your PostgreSQL connection string. Keep `.env` private; it is ignored by Git.
@@ -39,15 +39,24 @@ npm run dev
 
 Web: http://localhost:5173. Vite proxies `/api` requests to the backend at `http://localhost:4000`. For a deployed frontend, set `VITE_API_URL` to the backend API base URL before building.
 
+## Deploy to Vercel
+1. Push this repository to GitHub and import it into Vercel. Keep the project root directory set to `.`.
+2. Set `DATABASE_URL` in the Vercel project environment variables to the Neon connection string. Use the pooled connection string and keep it private.
+3. Generate a long, random one-time setup key and set it as `INITIAL_ADMIN_SETUP_KEY` in Vercel. Do not commit either value. Add the variables to the environments you intend to deploy.
+4. Deploy. Vercel uses `vercel.json` to build the Vite frontend and route `/api/*` to the serverless Express function.
+5. Open the deployed site and create the first administrator. Enter the `INITIAL_ADMIN_SETUP_KEY` in the deployment setup-key field and choose a strong username and password. Production setup does not prefill the development credentials.
+6. After administrator creation, remove `INITIAL_ADMIN_SETUP_KEY` from Vercel and redeploy. The one-time setup endpoint will remain closed because the database already has a user.
+
+The API initializes its schema and sample inventory on first use. Vercel functions share the external PostgreSQL database; the local SQLite files are not used in deployment.
+
 ## First-time setup and access
-Open the web app and create the first administrator from the setup screen. This one-time setup is only accepted from the local computer. The setup form defaults to username `admin` and password `123`; change the password to a stronger one after creating the account. Passwords must be at least 3 characters. The administrator can then add users and assign roles in **User Management**.
+In local development, open the web app and create the first administrator from the setup screen. For convenience, local development pre-fills `admin` / `123`; change this to a strong password. Passwords must be at least 3 characters. The administrator can then add users and assign roles in **User Management**.
 
 Sessions expire after 12 hours. Use HTTPS, secure deployment configuration, backups, and appropriate network restrictions before exposing the API outside a trusted local environment.
 
 ## Production build
 ```bash
-cd frontend
 npm run build
 ```
 
-Then serve `frontend/dist` with a web server while running the backend.
+The output is in `frontend/dist`.

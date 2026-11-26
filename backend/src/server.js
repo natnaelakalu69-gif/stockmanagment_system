@@ -6,6 +6,9 @@ import pg from 'pg';
 const { Pool } = pg;
 const pool = new Pool({
   connectionString: process.env.DATABASE_URL?.replace(/([?&])sslmode=require(?=&|$)/, '$1sslmode=verify-full'),
+  max: process.env.VERCEL ? 1 : 10,
+  idleTimeoutMillis: 5000,
+  connectionTimeoutMillis: 10000,
 });
 
 const app = express();
@@ -102,27 +105,53 @@ async function initializeDatabase() {
     );
   `);
 
-  const warehouseCount = Number((await scalar('SELECT COUNT(*) count FROM warehouses')).count);
-  if (!warehouseCount) {
-    await pool.query(`INSERT INTO warehouses(name,location) VALUES
-      ('Main Warehouse','Addis Ababa'),('Site Warehouse','Project Site')`);
-  }
-  const projectCount = Number((await scalar('SELECT COUNT(*) count FROM projects')).count);
-  if (!projectCount) {
-    await pool.query(`INSERT INTO projects(name,location) VALUES ('Building A','Bole'),('Road Project','Akaki')`);
-  }
-  const materialCount = Number((await scalar('SELECT COUNT(*) count FROM materials')).count);
-  if (!materialCount) {
-    await pool.query(`INSERT INTO materials(code,name,category,unit,min_stock,unit_cost) VALUES
-      ('CEM-001','Portland Cement','Cement','Bag',100,450),
-      ('STE-001','Rebar 12mm','Steel','Ton',2,42000),
-      ('SND-001','Sand','Aggregate','m³',20,1800)`);
-    await pool.query(`INSERT INTO transactions(material_id,type,quantity,unit_cost,warehouse_id,reference)
-      SELECT id,'IN', CASE code WHEN 'CEM-001' THEN 300 WHEN 'STE-001' THEN 5 ELSE 50 END,
-      unit_cost,1,CASE code WHEN 'CEM-001' THEN 'GRN-001' WHEN 'STE-001' THEN 'GRN-002' ELSE 'GRN-003' END
-      FROM materials WHERE code IN ('CEM-001','STE-001','SND-001')`);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    await client.query('SELECT pg_advisory_xact_lock($1)', [882711]);
+    const warehouseCount = Number((await client.query('SELECT COUNT(*) count FROM warehouses')).rows[0].count);
+    if (!warehouseCount) {
+      await client.query(`INSERT INTO warehouses(name,location) VALUES
+        ('Main Warehouse','Addis Ababa'),('Site Warehouse','Project Site')`);
+    }
+    const projectCount = Number((await client.query('SELECT COUNT(*) count FROM projects')).rows[0].count);
+    if (!projectCount) {
+      await client.query(`INSERT INTO projects(name,location) VALUES ('Building A','Bole'),('Road Project','Akaki')`);
+    }
+    const materialCount = Number((await client.query('SELECT COUNT(*) count FROM materials')).rows[0].count);
+    if (!materialCount) {
+      await client.query(`INSERT INTO materials(code,name,category,unit,min_stock,unit_cost) VALUES
+        ('CEM-001','Portland Cement','Cement','Bag',100,450),
+        ('STE-001','Rebar 12mm','Steel','Ton',2,42000),
+        ('SND-001','Sand','Aggregate','m³',20,1800)`);
+      await client.query(`INSERT INTO transactions(material_id,type,quantity,unit_cost,warehouse_id,reference)
+        SELECT id,'IN', CASE code WHEN 'CEM-001' THEN 300 WHEN 'STE-001' THEN 5 ELSE 50 END,
+        unit_cost,1,CASE code WHEN 'CEM-001' THEN 'GRN-001' WHEN 'STE-001' THEN 'GRN-002' ELSE 'GRN-003' END
+        FROM materials WHERE code IN ('CEM-001','STE-001','SND-001')`);
+    }
+    await client.query('COMMIT');
+  } catch (error) {
+    await client.query('ROLLBACK');
+    throw error;
+  } finally {
+    client.release();
   }
 }
+
+let databaseReady;
+function ensureDatabase() {
+  if (!databaseReady) databaseReady = initializeDatabase();
+  return databaseReady;
+}
+
+app.use(async (_req, _res, next) => {
+  try {
+    await ensureDatabase();
+    next();
+  } catch (error) {
+    next(error);
+  }
+});
 
 function hashPassword(password, salt = crypto.randomBytes(16).toString('hex')) {
   return `${salt}:${crypto.scryptSync(password, salt, 64).toString('hex')}`;
@@ -194,16 +223,43 @@ app.get('/api/auth/status', async (req, res) => {
   res.json({ setupRequired: Number((await scalar('SELECT COUNT(*) count FROM users')).count) === 0 });
 });
 app.post('/api/auth/setup', async (req, res) => {
-  if (!isLoopback(req.socket.remoteAddress)) return res.status(403).json({ error: 'Initial setup is available only from this computer' });
+  if (process.env.VERCEL) {
+    const setupKey = process.env.INITIAL_ADMIN_SETUP_KEY;
+    const submittedKey = req.get('x-initial-admin-setup-key') || '';
+    if (!setupKey) return res.status(503).json({ error: 'Initial administrator setup is not configured' });
+    const expected = Buffer.from(setupKey);
+    const actual = Buffer.from(submittedKey);
+    if (expected.length !== actual.length || !crypto.timingSafeEqual(expected, actual)) {
+      return res.status(403).json({ error: 'A valid initial setup key is required' });
+    }
+  } else if (!isLoopback(req.socket.remoteAddress)) {
+    return res.status(403).json({ error: 'Initial setup is available only from this computer' });
+  }
   const username = typeof req.body.username === 'string' ? req.body.username.trim() : '';
   const password = typeof req.body.password === 'string' ? req.body.password : '';
   if (!/^[a-zA-Z0-9._-]{3,40}$/.test(username)) return res.status(400).json({ error: 'Username must be 3–40 characters using letters, numbers, dots, underscores or hyphens' });
   if (password.length < 3) return res.status(400).json({ error: 'Password must be at least 3 characters' });
   try {
-    if (Number((await scalar('SELECT COUNT(*) count FROM users')).count) !== 0) throw new Error('Setup is already complete');
-    const user = await scalar('INSERT INTO users(username,password_hash,role) VALUES ($1,$2,$3) RETURNING id,username,role',
-      [username, hashPassword(password), 'Admin']);
-    await audit(user, 'CREATE', 'user', user.id, 'Initial administrator setup');
+    const client = await pool.connect();
+    let user;
+    try {
+      await client.query('BEGIN');
+      await client.query('SELECT pg_advisory_xact_lock($1)', [882712]);
+      const count = Number((await client.query('SELECT COUNT(*) count FROM users')).rows[0].count);
+      if (count !== 0) throw new Error('Setup is already complete');
+      const result = await client.query('INSERT INTO users(username,password_hash,role) VALUES ($1,$2,$3) RETURNING id,username,role',
+        [username, hashPassword(password), 'Admin']);
+      user = result.rows[0];
+      await client.query(`INSERT INTO audit_logs(user_id,username,role,action,entity_type,entity_id,details)
+        VALUES ($1,$2,$3,'CREATE','user',$1,'Initial administrator setup')`,
+        [user.id, user.username, user.role]);
+      await client.query('COMMIT');
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
     res.status(201).json({ token: await createSession(user.id), user });
   } catch (error) {
     res.status(409).json({ error: error.message });
@@ -542,7 +598,11 @@ app.use((error,req,res,next)=>{
   res.status(500).json({error:'Unexpected server error'});
 });
 
-initializeDatabase().then(()=>{
-  const port=Number(process.env.PORT)||4000;
-  app.listen(port,()=>console.log(`API running on http://localhost:${port}`));
-}).catch(error=>{console.error('Database initialization failed:',error);process.exit(1);});
+export default app;
+
+if (!process.env.VERCEL) {
+  ensureDatabase().then(() => {
+    const port=Number(process.env.PORT)||4000;
+    app.listen(port,()=>console.log(`API running on http://localhost:${port}`));
+  }).catch(error=>{console.error('Database initialization failed:',error);process.exit(1);});
+}
