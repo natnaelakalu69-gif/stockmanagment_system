@@ -43,11 +43,13 @@ Web: http://localhost:5173. Vite proxies `/api` requests to the backend at `http
 1. Push this repository to GitHub and import it into Vercel. Keep the project root directory set to `.`.
 2. Set `DATABASE_URL` in the Vercel project environment variables to the Neon connection string. Use the pooled connection string and keep it private.
 3. Generate a long, random one-time setup key and set it as `INITIAL_ADMIN_SETUP_KEY` in Vercel. Do not commit either value. Add the variables to the environments you intend to deploy.
-4. Deploy. Vercel uses `vercel.json` to build the Vite frontend and route `/api/*` to the serverless Express function.
+4. Deploy. `vercel.json` defines separate Express (`backend/`) and Vite (`frontend/`) services and routes `/api/*` to the backend and all other paths to the frontend.
 5. Open the deployed site and create the first administrator. Enter the `INITIAL_ADMIN_SETUP_KEY` in the deployment setup-key field and choose a strong username and password. Production setup does not prefill the development credentials.
 6. After administrator creation, remove `INITIAL_ADMIN_SETUP_KEY` from Vercel and redeploy. The one-time setup endpoint will remain closed because the database already has a user.
 
-The API initializes its schema and sample inventory on first use. Vercel functions share the external PostgreSQL database; the local SQLite files are not used in deployment.
+The API initializes its schema and sample inventory on first request. The Vercel services share the project's environment variables and external PostgreSQL database; local SQLite files are not used in deployment. The frontend calls the public same-origin `/api` route, so the two services do not need an internal service binding.
+
+To run the services together locally with Vercel's routing, install the Vercel CLI and run `vercel dev` from the repository root.
 
 ## First-time setup and access
 In local development, open the web app and create the first administrator from the setup screen. For convenience, local development pre-fills `admin` / `123`; change this to a strong password. Passwords must be at least 3 characters. The administrator can then add users and assign roles in **User Management**.
@@ -56,7 +58,8 @@ Sessions expire after 12 hours. Use HTTPS, secure deployment configuration, back
 
 ## Production build
 ```bash
+cd frontend
 npm run build
 ```
 
-The output is in `frontend/dist`.
+The output is in `frontend/dist`. In Vercel services mode, each service installs from its own lockfile and the frontend service runs this build command automatically.
