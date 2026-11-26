@@ -1,0 +1,763 @@
+import React, { useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import {
+  AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BarChart3,
+  Boxes, Building2, ClipboardList, FileText, History, LayoutDashboard, LogOut,
+  MapPin, Package, Plus, RefreshCw, Search, Settings, Truck, Users,
+} from 'lucide-react';
+import './modules.css';
+import './responsive.css';
+
+const API = import.meta.env.VITE_API_URL || '/api';
+const PAGE_SIZE = 8;
+const roles = ['Admin', 'Storekeeper', 'Site Engineer', 'Procurement', 'Manager'];
+const roleAccess = {
+  Dashboard: roles,
+  Materials: roles,
+  'Stock In': ['Admin', 'Storekeeper'],
+  'Stock Out': ['Admin', 'Storekeeper'],
+  Transfer: ['Admin', 'Storekeeper'],
+  Adjustment: ['Admin', 'Storekeeper'],
+  'Stock Return': ['Admin', 'Storekeeper'],
+  'Projects / Sites': roles,
+  Warehouses: roles,
+  Suppliers: roles,
+  'Purchase Orders': roles,
+  GRNs: roles,
+  'Material Requests': roles,
+  'Daily Consumption': roles,
+  Reports: roles,
+  'Stock Valuation': roles,
+  'Low Stock Alerts': roles,
+  'Transaction History': roles,
+  'User Management': ['Admin'],
+  'Audit Log': ['Admin', 'Manager'],
+};
+
+async function api(path, options = {}) {
+  const headers = { ...options.headers };
+  if (options.body !== undefined) headers['Content-Type'] = 'application/json';
+  if (options.auth !== false) {
+    const token = localStorage.getItem('constructionInventoryToken');
+    if (token) headers.Authorization = `Bearer ${token}`;
+  }
+  const response = await fetch(API + path, { ...options, headers });
+  if (response.status === 204) return null;
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(result.error || `Request failed (${response.status})`);
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function usePagination(rows) {
+  const [page, setPage] = useState(1);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const currentPage = Math.min(page, pageCount);
+  return {
+    pageRows: rows.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE),
+    controls: <Pagination total={rows.length} page={currentPage} pageCount={pageCount} onChange={setPage} />,
+  };
+}
+
+function Pagination({ total, page, pageCount, onChange }) {
+  const firstItem = total === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
+  const lastItem = Math.min(page * PAGE_SIZE, total);
+  return (
+    <nav className="pagination" aria-label="List pages">
+      <span>Showing {firstItem}–{lastItem} of {total}</span>
+      <div>
+        <button type="button" disabled={page === 1} onClick={() => onChange(page - 1)}>Previous</button>
+        <span>Page {page} of {pageCount}</span>
+        <button type="button" disabled={page === pageCount} onClick={() => onChange(page + 1)}>Next</button>
+      </div>
+    </nav>
+  );
+}
+
+function App() {
+  const [authState, setAuthState] = useState('loading');
+  const [user, setUser] = useState(null);
+  const [page, setPage] = useState('Dashboard');
+  const [serviceError, setServiceError] = useState('');
+  const [data, setData] = useState(null);
+  const [materials, setMaterials] = useState([]);
+  const [transactions, setTransactions] = useState([]);
+  const [projects, setProjects] = useState([]);
+  const [warehouses, setWarehouses] = useState([]);
+  const [suppliers, setSuppliers] = useState([]);
+  const [purchaseOrders, setPurchaseOrders] = useState([]);
+  const [grns, setGrns] = useState([]);
+  const [requests, setRequests] = useState([]);
+  const [transfers, setTransfers] = useState([]);
+  const [usage, setUsage] = useState([]);
+  const [users, setUsers] = useState([]);
+  const [auditLogs, setAuditLogs] = useState([]);
+  const [search, setSearch] = useState('');
+
+  const refreshData = async (activeUser = user) => {
+    try {
+      const paths = [
+        '/dashboard', '/materials', '/transactions', '/projects', '/warehouses',
+        '/suppliers', '/purchase-orders', '/grns', '/requests', '/transfers', '/reports/usage',
+      ];
+      const results = await Promise.all(paths.map((path) => api(path)));
+      setData(results[0]);
+      setMaterials(results[1]);
+      setTransactions(results[2]);
+      setProjects(results[3]);
+      setWarehouses(results[4]);
+      setSuppliers(results[5]);
+      setPurchaseOrders(results[6]);
+      setGrns(results[7]);
+      setRequests(results[8]);
+      setTransfers(results[9]);
+      setUsage(results[10]);
+      if (activeUser?.role === 'Admin') setUsers(await api('/users'));
+      else setUsers([]);
+      if (['Admin', 'Manager'].includes(activeUser?.role)) setAuditLogs(await api('/audit'));
+      else setAuditLogs([]);
+      setServiceError('');
+    } catch (error) {
+      setServiceError(error.message);
+      if (error.status === 401) {
+        localStorage.removeItem('constructionInventoryToken');
+        setUser(null);
+        setAuthState('login');
+      }
+    }
+  };
+
+  useEffect(() => {
+    let active = true;
+    async function initialize() {
+      try {
+        const status = await api('/auth/status', { auth: false });
+        if (!active) return;
+        if (status.setupRequired) {
+          setAuthState('setup');
+          return;
+        }
+        const token = localStorage.getItem('constructionInventoryToken');
+        if (!token) {
+          setAuthState('login');
+          return;
+        }
+        const session = await api('/auth/me');
+        if (!active) return;
+        setUser(session.user);
+        localStorage.setItem('constructionInventoryUserRole', session.user.role);
+        setAuthState('ready');
+        await refreshData(session.user);
+      } catch (error) {
+        if (active) {
+          if (error.status === 401) {
+            localStorage.removeItem('constructionInventoryToken');
+            localStorage.removeItem('constructionInventoryUserRole');
+            setAuthState('login');
+          } else {
+            setServiceError(error.message);
+            setAuthState('error');
+          }
+        }
+      }
+    }
+    initialize();
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (authState === 'ready' && user && !roleAccess[page]?.includes(user.role)) setPage('Dashboard');
+  }, [authState, page, user]);
+
+  async function acceptSession(session) {
+    localStorage.setItem('constructionInventoryToken', session.token);
+    localStorage.setItem('constructionInventoryUserRole', session.user.role);
+    setUser(session.user);
+    setPage('Dashboard');
+    setAuthState('ready');
+    setServiceError('');
+    await refreshData(session.user);
+  }
+
+  async function logout() {
+    try {
+      await api('/auth/logout', { method: 'POST' });
+    } finally {
+      localStorage.removeItem('constructionInventoryToken');
+      localStorage.removeItem('constructionInventoryUserRole');
+      setUser(null);
+      setData(null);
+      setPage('Dashboard');
+      setAuthState('login');
+    }
+  }
+
+  if (authState === 'loading') return <div className="loading">Loading inventory system…</div>;
+  if (authState === 'setup' || authState === 'login' || authState === 'error') {
+    return <AuthPage mode={authState} error={serviceError} onSuccess={acceptSession} onRetry={() => window.location.reload()} />;
+  }
+  if (!data) return <div className="loading">{serviceError || 'Loading dashboard…'} <button onClick={() => refreshData()}>Retry</button></div>;
+
+  const nav = [
+    ['Dashboard', LayoutDashboard], ['Materials', Boxes],
+    ['Stock In', ArrowDownToLine], ['Stock Out', ArrowUpFromLine],
+    ['Transfer', ArrowLeftRight], ['Adjustment', Settings], ['Stock Return', RefreshCw],
+    ['Projects / Sites', MapPin], ['Warehouses', Building2], ['Suppliers', Truck],
+    ['Purchase Orders', ClipboardList], ['GRNs', FileText], ['Material Requests', Package],
+    ['Daily Consumption', BarChart3], ['Reports', BarChart3], ['Stock Valuation', Boxes],
+    ['Low Stock Alerts', AlertTriangle], ['Transaction History', History],
+    ...(user.role === 'Admin' ? [['User Management', Users]] : []),
+    ...(['Admin', 'Manager'].includes(user.role) ? [['Audit Log', History]] : []),
+  ].filter(([name]) => roleAccess[name].includes(user.role));
+
+  const filteredMaterials = materials.filter((material) =>
+    `${material.name} ${material.code} ${material.category}`.toLowerCase().includes(search.toLowerCase()),
+  );
+  const pageProps = {
+    api, user, data, materials: filteredMaterials, allMaterials: materials, transactions,
+    projects, warehouses, suppliers, purchaseOrders, grns, requests, transfers, usage,
+    users, auditLogs, refresh: () => refreshData(user),
+  };
+
+  return (
+    <div className="app">
+      <aside>
+        <div className="brand"><Package /><span>Construction Stock</span></div>
+        <div className="small">BUILDING MATERIAL MANAGEMENT</div>
+        {nav.map(([name, Icon]) => (
+          <button key={name} className={page === name ? 'active' : ''} onClick={() => setPage(name)}>
+            <Icon size={18} />{name}
+          </button>
+        ))}
+        <div className="sidefoot">{user.username}<br /><b>{user.role}</b><button onClick={logout}><LogOut size={14} /> Sign out</button></div>
+      </aside>
+      <main>
+        <header>
+          <div><h1>{page}</h1><p>Construction Building Material Stock Control and Management System</p></div>
+          <div className="actions">
+            <span className="user-chip">{user.username} · {user.role}</span>
+            <button className="icon" aria-label="Refresh data" onClick={() => refreshData(user)}><RefreshCw size={17} /></button>
+            <button className="icon" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button>
+          </div>
+        </header>
+        {serviceError && <div className="panel error-message" role="alert">{serviceError}</div>}
+        <PageContent page={page} props={pageProps} setPage={setPage} search={search} setSearch={setSearch} />
+      </main>
+    </div>
+  );
+}
+
+function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
+  const setup = mode === 'setup';
+  const [form, setForm] = useState(() => setup
+    ? { username: 'admin', password: '123', confirm: '123' }
+    : { username: '', password: '', confirm: '' });
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    if (setup && form.password !== form.confirm) return setError('Passwords do not match');
+    setSaving(true);
+    try {
+      const session = await api(setup ? '/auth/setup' : '/auth/login', {
+        method: 'POST',
+        auth: false,
+        body: JSON.stringify({ username: form.username, password: form.password }),
+      });
+      await onSuccess(session);
+    } catch (submitError) {
+      setError(submitError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return (
+    <div className="auth-shell">
+      <form className="auth-card" onSubmit={submit}>
+        <div className="auth-brand"><Package size={28} /><span>Construction Inventory</span></div>
+        <h1>{mode === 'error' ? 'Service unavailable' : setup ? 'Set up administrator' : 'Sign in'}</h1>
+        <p>{setup ? 'Create the first administrator account. This one-time setup is only available from this computer.' : 'Sign in to manage building materials and stock.'}</p>
+        {mode === 'error' ? <>
+          <div className="form-error">{serviceError}</div>
+          <button type="button" className="primary" onClick={onRetry}>Retry connection</button>
+        </> : <>
+          {serviceError && <div className="form-error">{serviceError}</div>}
+          <label>Username<input required autoComplete="username" value={form.username} onChange={(event) => setForm({ ...form, username: event.target.value })} /></label>
+          <label>Password<input required type="password" autoComplete={setup ? 'new-password' : 'current-password'} value={form.password} onChange={(event) => setForm({ ...form, password: event.target.value })} /></label>
+          {setup && <><label>Confirm password<input required type="password" autoComplete="new-password" value={form.confirm} onChange={(event) => setForm({ ...form, confirm: event.target.value })} /></label><small>Use at least 3 characters.</small></>}
+          {error && <div className="form-error" role="alert">{error}</div>}
+          <button className="primary" disabled={saving}>{saving ? 'Please wait…' : setup ? 'Create administrator' : 'Sign in'}</button>
+        </>}
+      </form>
+    </div>
+  );
+}
+
+function PageContent({ page, props, setPage, search, setSearch }) {
+  const { data, user } = props;
+  switch (page) {
+    case 'Dashboard': return <Dashboard data={data} setPage={setPage} />;
+    case 'Materials': return <Materials rows={props.materials} allMaterials={props.allMaterials} search={search} setSearch={setSearch} {...props} />;
+    case 'Stock In': return <StockMovement type="IN" {...props} />;
+    case 'Stock Out': return <StockMovement type="OUT" {...props} />;
+    case 'Transfer': return <TransferScreen {...props} />;
+    case 'Adjustment': return <AdjustmentScreen {...props} />;
+    case 'Stock Return': return <ReturnScreen {...props} />;
+    case 'Projects / Sites': return <EntityScreen title="Projects / Construction Sites" rows={props.projects} endpoint="/projects" fields={['name', 'location']} allowCreate={['Admin', 'Manager', 'Site Engineer'].includes(user.role)} {...props} />;
+    case 'Warehouses': return <EntityScreen title="Warehouses" rows={props.warehouses} endpoint="/warehouses" fields={['name', 'location']} allowCreate={['Admin', 'Storekeeper'].includes(user.role)} {...props} />;
+    case 'Suppliers': return <Suppliers {...props} />;
+    case 'Purchase Orders': return <PurchaseOrders {...props} />;
+    case 'GRNs': return <GRNs {...props} />;
+    case 'Material Requests': return <MaterialRequests {...props} />;
+    case 'Daily Consumption': return <DailyConsumption {...props} />;
+    case 'Reports': return <Reports {...props} />;
+    case 'Stock Valuation': return <StockValuation {...props} />;
+    case 'Low Stock Alerts': return <LowStock rows={data.materials.filter((material) => material.stock <= material.min_stock)} />;
+    case 'Transaction History': return <Transactions rows={props.transactions} />;
+    case 'User Management': return <UserManagement {...props} />;
+    case 'Audit Log': return <AuditLog rows={props.auditLogs} />;
+    default: return <div className="panel">Choose a module from the navigation.</div>;
+  }
+}
+
+function Dashboard({ data, setPage }) {
+  return (
+    <>
+      <section className="cards">
+        <Card title="Total Materials" value={data.totalMaterials} icon={<Boxes />} />
+        <Card title="Stock Value" value={`ETB ${Math.round(data.stockValue).toLocaleString()}`} icon={<Package />} />
+        <Card title="Transactions" value={data.totalTransactions} icon={<RefreshCw />} />
+        <Card title="Low Stock" value={data.lowStock} danger icon={<AlertTriangle />} />
+      </section>
+      <section className="grid">
+        <div className="panel"><div className="pt"><h2>Current Stock</h2><button onClick={() => setPage('Materials')}>View all</button></div><Table rows={data.materials.slice(0, 8)} material paginate={false} /></div>
+        <div className="panel"><h2>Low-stock Alerts</h2>
+          {data.materials.filter((item) => item.stock <= item.min_stock).slice(0, 8).map((item) => (
+            <div className="alert" key={item.id}><AlertTriangle size={16} /><div><b>{item.name}</b><small>{item.stock} {item.unit} remaining · minimum {item.min_stock}</small></div></div>
+          ))}
+        </div>
+      </section>
+    </>
+  );
+}
+
+function Card({ title, value, icon, danger }) {
+  return <div className="card"><div className={`ico ${danger ? 'danger' : ''}`}>{icon}</div><div><span>{title}</span><strong>{value}</strong></div></div>;
+}
+
+function Materials({ rows, allMaterials, search, setSearch, api: client, refresh, user }) {
+  const emptyForm = { code: '', name: '', category: 'Cement', unit: '', min_stock: 0, unit_cost: 0 };
+  const [form, setForm] = useState(emptyForm);
+  const [editingId, setEditingId] = useState(null);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [actionError, setActionError] = useState('');
+  const canCreate = ['Admin', 'Storekeeper', 'Procurement'].includes(user.role);
+  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const visiblePage = Math.min(currentPage, pageCount);
+  const visibleRows = rows.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
+
+  useEffect(() => setCurrentPage(1), [search, rows.length]);
+
+  function startEdit(material) {
+    setEditingId(material.id);
+    setForm({
+      code: material.code,
+      name: material.name,
+      category: material.category,
+      unit: material.unit,
+      min_stock: material.min_stock,
+      unit_cost: material.unit_cost,
+    });
+    setActionError('');
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setForm(emptyForm);
+    setActionError('');
+  }
+
+  async function saveMaterial() {
+    await client(editingId ? `/materials/${editingId}` : '/materials', {
+      method: editingId ? 'PATCH' : 'POST',
+      body: JSON.stringify(form),
+    });
+    cancelEdit();
+    await refresh();
+  }
+
+  async function deleteMaterial(material) {
+    if (!window.confirm(`Delete ${material.name}? It will be archived to preserve its transaction history. Materials with remaining stock cannot be deleted.`)) return;
+    setActionError('');
+    try {
+      await client(`/materials/${material.id}`, { method: 'DELETE' });
+      if (editingId === material.id) cancelEdit();
+      await refresh();
+    } catch (error) {
+      setActionError(error.message);
+    }
+  }
+
+  return (
+    <>
+      <div className="panel">
+        <div className="toolbar">
+          <div className="search"><Search size={16} /><input placeholder="Search material, code, category…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+          <span className="list-count">{rows.length} materials</span>
+        </div>
+        {actionError && <div className="form-error" role="alert">{actionError}</div>}
+        <Table rows={visibleRows} material paginate={false} onEdit={canCreate ? startEdit : undefined} onDelete={canCreate ? deleteMaterial : undefined} />
+        <Pagination total={rows.length} page={visiblePage} pageCount={pageCount} onChange={setCurrentPage} />
+      </div>
+      {canCreate && <FormCard title={editingId ? 'Edit Material' : 'Add Material'} submitLabel={editingId ? 'Save changes' : 'Create material'} onSubmit={async () => {
+        await saveMaterial();
+      }}>
+        <div className="form-grid">
+          <Input label="Code" required value={form.code} onChange={(value) => setForm({ ...form, code: value })} />
+          <Input label="Material name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
+          <Select label="Category" value={form.category} onChange={(value) => setForm({ ...form, category: value })} options={['Cement', 'Steel/Rebar', 'Sand', 'Aggregate', 'Blocks', 'Bricks', 'Electrical/Plumbing', 'Other']} />
+          <Input label="Unit" required value={form.unit} onChange={(value) => setForm({ ...form, unit: value })} />
+          <Input label="Minimum stock" type="number" min="0" value={form.min_stock} onChange={(value) => setForm({ ...form, min_stock: value })} />
+          <Input label="Unit cost (ETB)" type="number" min="0" value={form.unit_cost} onChange={(value) => setForm({ ...form, unit_cost: value })} />
+        </div>
+        {editingId && <button type="button" className="cancel-button" onClick={cancelEdit}>Cancel edit</button>}
+      </FormCard>}
+      {!rows.length && <div className="panel">{allMaterials.length ? 'No materials match your search.' : 'No materials have been added.'}</div>}
+    </>
+  );
+}
+
+function Table({ rows, material = false, onEdit, onDelete, paginate = true }) {
+  const { pageRows, controls } = usePagination(rows);
+  const displayedRows = paginate ? pageRows : rows;
+  return <div className="paginated-list"><div className="tablewrap"><table>
+    <thead><tr>{material && <th>Code</th>}<th>Material</th><th>Category</th><th>Stock</th><th>Unit</th><th>Min. Stock</th><th>Unit Cost</th><th>Status</th>{(onEdit || onDelete) && <th>Actions</th>}</tr></thead>
+    <tbody>{displayedRows.map((row) => <tr key={row.id}>{material && <td><b>{row.code}</b></td>}<td>{row.name}</td><td>{row.category}</td><td><b>{Number(row.stock).toLocaleString()}</b></td><td>{row.unit}</td><td>{row.min_stock}</td><td>ETB {Number(row.unit_cost).toLocaleString()}</td><td><span className={`badge ${row.stock <= row.min_stock ? 'bad' : 'ok'}`}>{row.stock <= row.min_stock ? 'Low Stock' : 'In Stock'}</span></td>{(onEdit || onDelete) && <td className="row-actions">{onEdit && <button type="button" onClick={() => onEdit(row)}>Edit</button>}{onDelete && <button type="button" className="delete-button" onClick={() => onDelete(row)}>Delete</button>}</td>}</tr>)}</tbody>
+  </table></div>{paginate && controls}</div>;
+}
+
+function Transactions({ rows, type }) {
+  const filtered = type ? rows.filter((row) => row.type === type) : rows;
+  const { pageRows, controls } = usePagination(filtered);
+  return <div className="panel"><h2>{type === 'IN' ? 'Stock Received' : type === 'OUT' ? 'Stock Issued' : 'Transaction History'}</h2><div className="tablewrap"><table>
+    <thead><tr><th>Date</th><th>Type</th><th>Code</th><th>Material</th><th>Quantity</th><th>Cost</th><th>Warehouse</th><th>Project / Site</th><th>Reference</th></tr></thead>
+    <tbody>{pageRows.map((row) => <tr key={row.id}><td>{row.created_at}</td><td>{row.type}</td><td>{row.code}</td><td>{row.name}</td><td>{Math.abs(row.quantity)} {row.unit}</td><td>ETB {Number(row.unit_cost).toLocaleString()}</td><td>{row.warehouse_name || '—'}</td><td>{row.project_name || '—'}</td><td>{row.reference || '—'}</td></tr>)}</tbody>
+  </table></div>{controls}</div>;
+}
+
+function FormCard({ title, submitLabel = 'Save', onSubmit, children }) {
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    setSaving(true);
+    try {
+      await onSubmit();
+    } catch (submitError) {
+      setError(submitError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+  return <form className="panel module-form" onSubmit={submit}><h2>{title}</h2>{children}{error && <div className="form-error" role="alert">{error}</div>}<button className="primary" disabled={saving}><Plus size={16} />{saving ? 'Saving…' : submitLabel}</button></form>;
+}
+
+function Input({ label, value, onChange, type = 'text', required = false, min, placeholder }) {
+  return <label className="field">{label}<input required={required} type={type} min={min} placeholder={placeholder} value={value ?? ''} onChange={(event) => onChange(event.target.value)} /></label>;
+}
+
+function Select({ label, value, onChange, options, required = false, emptyLabel }) {
+  return <label className="field">{label}<select required={required} value={value ?? ''} onChange={(event) => onChange(event.target.value)}>{emptyLabel && <option value="">{emptyLabel}</option>}{options.map((option) => typeof option === 'string' ? <option key={option} value={option}>{option}</option> : <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
+}
+
+function StockMovement({ type, api: client, allMaterials, warehouses, projects, transactions, refresh }) {
+  const [form, setForm] = useState({ material_id: '', quantity: 1, unit_cost: 0, warehouse_id: '', project_id: '', reference: '', notes: '' });
+  const isIn = type === 'IN';
+  const materials = allMaterials;
+  return <>
+    <FormCard title={isIn ? 'Receive Construction Materials' : 'Issue Materials'} submitLabel={isIn ? 'Record stock in' : 'Record stock out'} onSubmit={async () => {
+      await client('/transactions', { method: 'POST', body: JSON.stringify({ ...form, type }) });
+      await refresh();
+    }}>
+      <div className="form-grid">
+        <Select label="Material" required value={form.material_id} onChange={(value) => {
+          const item = materials.find((row) => String(row.id) === value);
+          setForm({ ...form, material_id: value, unit_cost: item?.unit_cost || 0 });
+        }} options={materials.map((item) => ({ value: item.id, label: `${item.code} — ${item.name} (stock ${item.stock})` }))} emptyLabel="Select material" />
+        <Input label="Quantity" type="number" min="0.01" required value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+        {isIn && <Input label="Unit cost (ETB)" type="number" min="0" value={form.unit_cost} onChange={(value) => setForm({ ...form, unit_cost: value })} />}
+        <Select label="Warehouse" required value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select warehouse" />
+        {!isIn && <Select label="Project / Site" value={form.project_id} onChange={(value) => setForm({ ...form, project_id: value })} options={projects.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select project (optional)" />}
+        <Input label={isIn ? 'GRN / Reference' : 'Issue reference'} value={form.reference} onChange={(value) => setForm({ ...form, reference: value })} />
+      </div>
+    </FormCard>
+    <Transactions rows={transactions} type={type} />
+  </>;
+}
+
+function TransferScreen({ api: client, allMaterials, warehouses, transfers, refresh }) {
+  const [form, setForm] = useState({ material_id: '', quantity: 1, source_warehouse_id: '', destination_warehouse_id: '' });
+  return <>
+    <FormCard title="Transfer Stock Between Warehouses" submitLabel="Complete transfer" onSubmit={async () => {
+      await client('/transfers', { method: 'POST', body: JSON.stringify({
+        source_warehouse_id: Number(form.source_warehouse_id),
+        destination_warehouse_id: Number(form.destination_warehouse_id),
+        items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity) }],
+      }) });
+      await refresh();
+    }}>
+      <div className="form-grid">
+        <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((item) => ({ value: item.id, label: `${item.code} — ${item.name}` }))} emptyLabel="Select material" />
+        <Input label="Quantity" required type="number" min="0.01" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+        <Select label="From warehouse" required value={form.source_warehouse_id} onChange={(value) => setForm({ ...form, source_warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select source" />
+        <Select label="To warehouse" required value={form.destination_warehouse_id} onChange={(value) => setForm({ ...form, destination_warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select destination" />
+      </div>
+    </FormCard>
+    <div className="panel"><h2>Transfer History</h2><SimpleTable rows={transfers} columns={['reference', 'source_name', 'destination_name', 'items', 'status', 'created_at']} labels={['Reference', 'From', 'To', 'Items', 'Status', 'Date']} /></div>
+  </>;
+}
+
+function AdjustmentScreen({ api: client, allMaterials, warehouses, transactions, refresh }) {
+  const [form, setForm] = useState({ material_id: '', warehouse_id: '', direction: 'IN', quantity: 1, reason: '', reference: '' });
+  return <>
+    <FormCard title="Stock Adjustment" submitLabel="Record adjustment" onSubmit={async () => {
+      await client('/adjustments', { method: 'POST', body: JSON.stringify(form) });
+      await refresh();
+    }}>
+      <div className="form-grid">
+        <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((item) => ({ value: item.id, label: `${item.code} — ${item.name}` }))} emptyLabel="Select material" />
+        <Select label="Warehouse" required value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select warehouse" />
+        <Select label="Adjustment direction" value={form.direction} onChange={(value) => setForm({ ...form, direction: value })} options={['IN', 'OUT']} />
+        <Input label="Quantity" type="number" min="0.01" required value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+        <Input label="Reason" required value={form.reason} onChange={(value) => setForm({ ...form, reason: value })} />
+        <Input label="Reference" value={form.reference} onChange={(value) => setForm({ ...form, reference: value })} />
+      </div>
+    </FormCard>
+    <Transactions rows={transactions.filter((row) => row.type === 'ADJUSTMENT')} />
+  </>;
+}
+
+function ReturnScreen({ api: client, allMaterials, warehouses, projects, transactions, refresh }) {
+  const [form, setForm] = useState({ material_id: '', warehouse_id: '', project_id: '', quantity: 1, reason: '', reference: '' });
+  return <>
+    <FormCard title="Return Material to Stock" submitLabel="Record return" onSubmit={async () => {
+      await client('/returns', { method: 'POST', body: JSON.stringify(form) });
+      await refresh();
+    }}>
+      <div className="form-grid">
+        <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((item) => ({ value: item.id, label: `${item.code} — ${item.name}` }))} emptyLabel="Select material" />
+        <Select label="Return to warehouse" required value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select warehouse" />
+        <Select label="Project / Site" value={form.project_id} onChange={(value) => setForm({ ...form, project_id: value })} options={projects.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select project (optional)" />
+        <Input label="Quantity" required type="number" min="0.01" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+        <Input label="Return reason" required value={form.reason} onChange={(value) => setForm({ ...form, reason: value })} />
+        <Input label="Reference" value={form.reference} onChange={(value) => setForm({ ...form, reference: value })} />
+      </div>
+    </FormCard>
+    <Transactions rows={transactions.filter((row) => row.type === 'RETURN')} />
+  </>;
+}
+
+function EntityScreen({ title, rows, endpoint, fields, allowCreate, api: client, refresh }) {
+  const [form, setForm] = useState({ name: '', location: '', status: 'Active' });
+  const { pageRows, controls } = usePagination(rows);
+  return <>
+    <div className="panel"><h2>{title}</h2>{rows.length ? <div className="warehouse">{pageRows.map((row) => <div key={row.id}><b>{row.name}</b><span>{row.location || 'Location not set'}{row.status ? ` · ${row.status}` : ''}</span></div>)}</div> : <p>No records yet.</p>}{controls}</div>
+    {allowCreate && <FormCard title={`Add ${title.replace(/s$/, '')}`} submitLabel="Save" onSubmit={async () => {
+      await client(endpoint, { method: 'POST', body: JSON.stringify(form) });
+      setForm({ name: '', location: '', status: 'Active' });
+      await refresh();
+    }}>
+      <div className="form-grid">
+        <Input label="Name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
+        <Input label="Location" value={form.location} onChange={(value) => setForm({ ...form, location: value })} />
+        {fields.includes('status') && <Select label="Status" value={form.status} onChange={(value) => setForm({ ...form, status: value })} options={['Active', 'On Hold', 'Completed']} />}
+      </div>
+    </FormCard>}
+  </>;
+}
+
+function Suppliers({ api: client, suppliers, refresh, user }) {
+  const [form, setForm] = useState({ name: '', phone: '', email: '' });
+  const canCreate = ['Admin', 'Procurement'].includes(user.role);
+  return <>
+    <div className="panel"><h2>Suppliers</h2><SimpleTable rows={suppliers} columns={['name', 'phone', 'email']} labels={['Supplier', 'Phone', 'Email']} /></div>
+    {canCreate && <FormCard title="Add Supplier" submitLabel="Save supplier" onSubmit={async () => {
+      await client('/suppliers', { method: 'POST', body: JSON.stringify(form) });
+      setForm({ name: '', phone: '', email: '' });
+      await refresh();
+    }}><div className="form-grid">
+      <Input label="Supplier name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
+      <Input label="Phone" value={form.phone} onChange={(value) => setForm({ ...form, phone: value })} />
+      <Input label="Email" type="email" value={form.email} onChange={(value) => setForm({ ...form, email: value })} />
+    </div></FormCard>}
+  </>;
+}
+
+function PurchaseOrders({ api: client, allMaterials, suppliers, purchaseOrders, refresh, user }) {
+  const [form, setForm] = useState({ supplier_id: '', material_id: '', quantity: 1, unit_cost: 0, expected_at: '', notes: '' });
+  const canCreate = ['Admin', 'Procurement'].includes(user.role);
+  const { pageRows, controls } = usePagination(purchaseOrders);
+  return <>
+    <div className="panel"><h2>Purchase Orders</h2>{pageRows.map((order) => <div className="record-row" key={order.id}>
+      <div><b>{order.number}</b><small>{order.supplier_name} · Expected {order.expected_at || 'not set'}</small><small>{order.items.map((item) => `${item.code}: ${item.received_quantity}/${item.quantity} ${item.unit}`).join(' · ')}</small></div>
+      <span className={`badge ${order.status === 'CLOSED' ? 'ok' : 'bad'}`}>{order.status}</span>
+    </div>)}{controls}</div>
+    {canCreate && <FormCard title="Create Purchase Order" submitLabel="Create PO" onSubmit={async () => {
+      await client('/purchase-orders', { method: 'POST', body: JSON.stringify({
+        supplier_id: Number(form.supplier_id), expected_at: form.expected_at || null, notes: form.notes,
+        items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity), unit_cost: Number(form.unit_cost) }],
+      }) });
+      await refresh();
+    }}><div className="form-grid">
+      <Select label="Supplier" required value={form.supplier_id} onChange={(value) => setForm({ ...form, supplier_id: value })} options={suppliers.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select supplier" />
+      <Select label="Material" required value={form.material_id} onChange={(value) => {
+        const selected = allMaterials.find((item) => String(item.id) === value);
+        setForm({ ...form, material_id: value, unit_cost: selected?.unit_cost || 0 });
+      }} options={allMaterials.map((row) => ({ value: row.id, label: `${row.code} — ${row.name}` }))} emptyLabel="Select material" />
+      <Input label="Quantity" required type="number" min="0.01" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+      <Input label="Unit cost" required type="number" min="0" value={form.unit_cost} onChange={(value) => setForm({ ...form, unit_cost: value })} />
+      <Input label="Expected date" type="date" value={form.expected_at} onChange={(value) => setForm({ ...form, expected_at: value })} />
+      <Input label="Notes" value={form.notes} onChange={(value) => setForm({ ...form, notes: value })} />
+    </div></FormCard>}
+  </>;
+}
+
+function GRNs({ api: client, purchaseOrders, warehouses, grns, refresh, user }) {
+  const [form, setForm] = useState({ purchase_order_id: '', warehouse_id: '', reference: '' });
+  const order = purchaseOrders.find((row) => String(row.id) === form.purchase_order_id);
+  const [quantities, setQuantities] = useState({});
+  const canReceive = ['Admin', 'Storekeeper'].includes(user.role);
+  return <>
+    <div className="panel"><h2>Goods Received Notes</h2><SimpleTable rows={grns} columns={['number', 'purchase_order_number', 'supplier_name', 'warehouse_name', 'reference', 'created_at']} labels={['GRN', 'PO', 'Supplier', 'Warehouse', 'Reference', 'Received']} /></div>
+    {canReceive && <FormCard title="Receive Against Purchase Order" submitLabel="Create GRN and receive stock" onSubmit={async () => {
+      const items = (order?.items || []).map((item) => ({ order_item_id: item.id, quantity: Number(quantities[item.id] || 0) })).filter((item) => item.quantity > 0);
+      await client(`/purchase-orders/${form.purchase_order_id}/receive`, { method: 'POST', body: JSON.stringify({ warehouse_id: Number(form.warehouse_id), items, reference: form.reference }) });
+      await refresh();
+    }}><div className="form-grid">
+      <Select label="Purchase order" required value={form.purchase_order_id} onChange={(value) => { setForm({ ...form, purchase_order_id: value }); setQuantities({}); }} options={purchaseOrders.filter((row) => row.status !== 'CLOSED').map((row) => ({ value: row.id, label: `${row.number} · ${row.supplier_name} · ${row.status}` }))} emptyLabel="Select open PO" />
+      <Select label="Receive into warehouse" required value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select warehouse" />
+      <Input label="GRN / delivery reference" value={form.reference} onChange={(value) => setForm({ ...form, reference: value })} />
+    </div>
+      {order?.items.map((item) => <Input key={item.id} label={`${item.code} ${item.name}: outstanding ${item.quantity - item.received_quantity} ${item.unit}`} type="number" min="0" value={quantities[item.id] || ''} onChange={(value) => setQuantities({ ...quantities, [item.id]: value })} />)}
+    </FormCard>}
+  </>;
+}
+
+function MaterialRequests({ api: client, allMaterials, projects, warehouses, requests, refresh, user }) {
+  const [form, setForm] = useState({ project_id: '', material_id: '', quantity: 1, notes: '' });
+  const [issueWarehouse, setIssueWarehouse] = useState('');
+  const canRequest = ['Admin', 'Site Engineer'].includes(user.role);
+  const canApprove = ['Admin', 'Manager'].includes(user.role);
+  const canIssue = ['Admin', 'Storekeeper'].includes(user.role);
+  const { pageRows, controls } = usePagination(requests);
+  return <>
+    <div className="panel"><h2>Material Requests</h2>
+      {pageRows.map((request) => <div className="record-row" key={request.id}>
+        <div><b>{request.number}</b><small>{request.project_name} · Requested by {request.requested_by_name} · {request.items.map((item) => `${item.code} ${item.quantity} ${item.unit}`).join(', ')}</small><small>{request.notes}</small></div>
+        <div className="record-actions"><span className={`badge ${request.status === 'ISSUED' ? 'ok' : 'bad'}`}>{request.status}</span>
+          {canApprove && request.status === 'PENDING' && <><button onClick={() => act(`/requests/${request.id}/approve`)}>Approve</button><button onClick={() => act(`/requests/${request.id}/reject`)}>Reject</button></>}
+          {canIssue && request.status === 'APPROVED' && <><select aria-label="Issue from warehouse" value={issueWarehouse} onChange={(event) => setIssueWarehouse(event.target.value)}><option value="">Warehouse</option>{warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select><button disabled={!issueWarehouse} onClick={() => issue(request.id)}>Issue</button></>}
+        </div>
+      </div>)}
+      {!requests.length && <p>No material requests yet.</p>}
+      {controls}
+    </div>
+    {canRequest && <FormCard title="Create Material Request" submitLabel="Submit request" onSubmit={async () => {
+      await client('/requests', { method: 'POST', body: JSON.stringify({ project_id: Number(form.project_id), notes: form.notes, items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity) }] }) });
+      await refresh();
+    }}><div className="form-grid">
+      <Select label="Project / Site" required value={form.project_id} onChange={(value) => setForm({ ...form, project_id: value })} options={projects.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select project" />
+      <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((row) => ({ value: row.id, label: `${row.code} — ${row.name}` }))} emptyLabel="Select material" />
+      <Input label="Quantity" required min="0.01" type="number" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
+      <Input label="Notes" value={form.notes} onChange={(value) => setForm({ ...form, notes: value })} />
+    </div></FormCard>}
+  </>;
+
+  async function act(path) {
+    try { await client(path, { method: 'POST' }); await refresh(); } catch (error) { window.alert(error.message); }
+  }
+  async function issue(id) {
+    try { await client(`/requests/${id}/issue`, { method: 'POST', body: JSON.stringify({ warehouse_id: Number(issueWarehouse) }) }); await refresh(); } catch (error) { window.alert(error.message); }
+  }
+}
+
+function DailyConsumption({ api: client }) {
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  useEffect(() => { client('/reports/consumption').then(setRows).catch((loadError) => setError(loadError.message)); }, []);
+  return <div className="panel"><h2>Daily Material Consumption</h2>{error && <div className="form-error">{error}</div>}<SimpleTable rows={rows} columns={['day', 'code', 'name', 'project_name', 'consumed', 'unit']} labels={['Date', 'Code', 'Material', 'Project / Site', 'Consumed', 'Unit']} /></div>;
+}
+
+function Reports({ api: client, usage }) {
+  const [period, setPeriod] = useState('monthly');
+  const [rows, setRows] = useState([]);
+  const [error, setError] = useState('');
+  useEffect(() => { client(`/reports/period?period=${period}`).then(setRows).catch((loadError) => setError(loadError.message)); }, [period]);
+  return <>
+    <div className="panel"><div className="toolbar"><h2>Stock Activity Reports</h2><Select label="Report period" value={period} onChange={setPeriod} options={['daily', 'weekly', 'monthly', 'yearly']} /></div>
+      {error && <div className="form-error">{error}</div>}
+      <SimpleTable rows={rows} columns={['period', 'received', 'issued', 'returned', 'adjusted', 'issued_value', 'transaction_count']} labels={['Period', 'Received', 'Issued', 'Returned', 'Adjustment', 'Issued value (ETB)', 'Transactions']} />
+    </div>
+    <div className="panel"><h2>Material Usage Summary</h2><UsageTable rows={usage} /></div>
+  </>;
+}
+
+function StockValuation({ data }) {
+  const value = data.materials.reduce((sum, item) => sum + item.stock * item.unit_cost, 0);
+  return <div className="panel"><h2>Current Stock Valuation</h2><p className="valuation-total">ETB {value.toLocaleString()}</p><Table rows={data.materials} material /></div>;
+}
+
+function LowStock({ rows }) {
+  return <div className="panel"><h2>Low-stock Alerts</h2><Table rows={rows} material /></div>;
+}
+
+function UsageTable({ rows }) {
+  const { pageRows, controls } = usePagination(rows);
+  return <div className="paginated-list"><div className="tablewrap"><table><thead><tr><th>Code</th><th>Material</th><th>Category</th><th>Received</th><th>Used</th><th>Usage Value</th></tr></thead><tbody>
+    {pageRows.map((row) => <tr key={row.id}><td>{row.code}</td><td>{row.name}</td><td>{row.category}</td><td>{row.received} {row.unit}</td><td>{row.used} {row.unit}</td><td>ETB {Number(row.usage_value).toLocaleString()}</td></tr>)}
+  </tbody></table></div>{controls}</div>;
+}
+
+function UserManagement({ api: client, users, refresh }) {
+  const [form, setForm] = useState({ username: '', password: '', role: 'Storekeeper' });
+  const { pageRows, controls } = usePagination(users);
+  return <>
+    <div className="panel"><h2>Users and Roles</h2>{pageRows.map((item) => <div className="record-row" key={item.id}>
+      <div><b>{item.username}</b><small>Created {item.created_at}</small></div><span>{item.role}</span>
+      <span className={`badge ${item.active ? 'ok' : 'bad'}`}>{item.active ? 'Active' : 'Disabled'}</span>
+      <select aria-label={`Role for ${item.username}`} value={item.role} onChange={(event) => update(item.id, { role: event.target.value })}>{roles.map((role) => <option key={role}>{role}</option>)}</select>
+      <button onClick={() => update(item.id, { active: !item.active })}>{item.active ? 'Disable' : 'Enable'}</button>
+    </div>)}{controls}</div>
+    <FormCard title="Create User" submitLabel="Create user" onSubmit={async () => {
+      await client('/users', { method: 'POST', body: JSON.stringify(form) });
+      setForm({ username: '', password: '', role: 'Storekeeper' });
+      await refresh();
+    }}><div className="form-grid">
+      <Input label="Username" required value={form.username} onChange={(value) => setForm({ ...form, username: value })} />
+      <Input label="Temporary password (3+ characters)" required type="password" value={form.password} onChange={(value) => setForm({ ...form, password: value })} />
+      <Select label="Role" value={form.role} onChange={(value) => setForm({ ...form, role: value })} options={roles} />
+    </div></FormCard>
+  </>;
+
+  async function update(id, changes) {
+    try { await client(`/users/${id}`, { method: 'PATCH', body: JSON.stringify(changes) }); await refresh(); } catch (error) { window.alert(error.message); }
+  }
+}
+
+function AuditLog({ rows }) {
+  return <div className="panel"><h2>Audit Log</h2><SimpleTable rows={rows} columns={['created_at', 'username', 'role', 'action', 'entity_type', 'entity_id', 'details']} labels={['Date', 'User', 'Role', 'Action', 'Entity', 'ID', 'Details']} /></div>;
+}
+
+function SimpleTable({ rows, columns, labels }) {
+  const { pageRows, controls } = usePagination(rows);
+  return <div className="paginated-list"><div className="tablewrap"><table><thead><tr>{labels.map((label) => <th key={label}>{label}</th>)}</tr></thead><tbody>
+    {pageRows.map((row, index) => <tr key={row.id ?? `${row.period || row.day || row.number || ''}-${index}`}>{columns.map((column) => <td key={column}>{row[column] ?? '—'}</td>)}</tr>)}
+  </tbody></table>{rows.length === 0 && <p className="empty-state">No records to display.</p>}</div>{controls}</div>;
+}
+
+createRoot(document.getElementById('root')).render(<App />);

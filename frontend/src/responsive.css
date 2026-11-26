@@ -1,0 +1,72 @@
+@media (max-width: 650px) {
+  .app {
+    flex-direction: column;
+  }
+
+  aside {
+    display: flex;
+    width: 100%;
+    padding: 14px;
+    flex-direction: row;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .brand,
+  .small {
+    flex-basis: 100%;
+  }
+
+  .brand {
+    font-size: 17px;
+  }
+
+  .small {
+    margin: 0 0 6px;
+  }
+
+  aside button {
+    flex: 1 1 30%;
+    margin: 0;
+    padding: 9px 7px;
+    font-size: 12px;
+    gap: 6px;
+  }
+
+  .sidefoot {
+    display: none;
+  }
+
+  main {
+    padding: 16px;
+  }
+
+  header {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 14px;
+  }
+
+  .actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
+  .cards,
+  .warehouse {
+    grid-template-columns: 1fr;
+  }
+
+  .grid {
+    grid-template-columns: 1fr;
+  }
+
+  .toolbar {
+    flex-direction: column;
+    gap: 10px;
+  }
+
+  .search {
+    width: 100%;
+  }
+}
