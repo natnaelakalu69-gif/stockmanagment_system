@@ -6,6 +6,7 @@ import {
   MapPin, Package, Plus, RefreshCw, Search, Settings, Truck, Users,
 } from 'lucide-react';
 import './modules.css';
+import './style.css';
 import './responsive.css';
 
 const API = import.meta.env.VITE_API_URL || '/api';
