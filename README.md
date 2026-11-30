@@ -43,7 +43,7 @@ Web: http://localhost:5173. Vite proxies `/api` requests to the backend at `http
 1. Push this repository to GitHub and import it into Vercel. Keep the project root directory set to `.`.
 2. Set `DATABASE_URL` in the Vercel project environment variables to the Neon connection string. Use the pooled connection string and keep it private.
 3. Generate a long, random one-time setup key and set it as `INITIAL_ADMIN_SETUP_KEY` in Vercel. Do not commit either value. Add the variables to the environments you intend to deploy.
-4. Deploy. `vercel.json` defines separate Express (`backend/`) and Vite (`frontend/`) services and routes `/api/*` to the backend and all other paths to the frontend.
+4. Deploy. `vercel.json` defines separate Express (`backend/`) and Vite (`frontend/`) services and routes `/api/*` to the backend and all other paths to the frontend. The backend function allows 30 seconds so the first request can create the database schema.
 5. Open the deployed site and create the first administrator. Enter the `INITIAL_ADMIN_SETUP_KEY` in the deployment setup-key field and choose a strong username and password. Production setup does not prefill the development credentials.
 6. After administrator creation, remove `INITIAL_ADMIN_SETUP_KEY` from Vercel and redeploy. The one-time setup endpoint will remain closed because the database already has a user.
 

@@ -6,7 +6,12 @@
       "framework": "express",
       "entrypoint": "src/server.js",
       "installCommand": "npm ci",
-      "devCommand": "npm run dev"
+      "devCommand": "npm run dev",
+      "functions": {
+        "src/server.js": {
+          "maxDuration": 30
+        }
+      }
     },
     "frontend": {
       "root": "frontend",
