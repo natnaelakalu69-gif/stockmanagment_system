@@ -140,11 +140,26 @@ async function initializeDatabase() {
 
 let databaseReady;
 function ensureDatabase() {
-  if (!databaseReady) databaseReady = initializeDatabase();
+  if (!databaseReady) {
+    databaseReady = initializeDatabase().catch(error => {
+      databaseReady = undefined;
+      throw error;
+    });
+  }
   return databaseReady;
 }
 
+app.get('/api/health', (_req, res) => res.json({
+  ok: true,
+  database: process.env.DATABASE_URL ? 'configured' : 'missing DATABASE_URL',
+}));
+
 app.use(async (_req, _res, next) => {
+  if (!process.env.DATABASE_URL) {
+    const error = new Error('DATABASE_URL is not configured. Set it in the Vercel project environment variables.');
+    error.status = 503;
+    return next(error);
+  }
   try {
     await ensureDatabase();
     next();
@@ -595,7 +610,8 @@ app.get('/api/audit',allow('Admin','Manager'),async(req,res)=>{
 
 app.use((error,req,res,next)=>{
   console.error(error); if(res.headersSent)return next(error);
-  res.status(500).json({error:'Unexpected server error'});
+  const status=Number.isInteger(error.status)&&error.status>=400&&error.status<=599?error.status:500;
+  res.status(status).json({error:error.message||'Unexpected server error'});
 });
 
 export default app;

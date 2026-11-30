@@ -49,6 +49,8 @@ Web: http://localhost:5173. Vite proxies `/api` requests to the backend at `http
 
 The API initializes its schema and sample inventory on first request. The Vercel services share the project's environment variables and external PostgreSQL database; local SQLite files are not used in deployment. The frontend calls the public same-origin `/api` route, so the two services do not need an internal service binding.
 
+If the API reports that `DATABASE_URL` is not configured, add the Neon connection string to the Vercel project environment variables and redeploy. Open `/api/health` to confirm the backend sees the database configuration. Connection and schema errors are now returned in the API response instead of a generic message; the Vercel function logs contain the full stack trace.
+
 To run the services together locally with Vercel's routing, install the Vercel CLI and run `vercel dev` from the repository root.
 
 ## First-time setup and access
