@@ -4,8 +4,9 @@ import cors from 'cors';
 import pg from 'pg';
 
 const { Pool } = pg;
+const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.DATABASE_URL_UNPOOLED || '';
 const pool = new Pool({
-  connectionString: process.env.DATABASE_URL?.replace(/([?&])sslmode=require(?=&|$)/, '$1sslmode=verify-full'),
+  connectionString: databaseUrl.replace(/([?&])sslmode=require(?=&|$)/, '$1sslmode=verify-full'),
   max: process.env.VERCEL ? 1 : 10,
   idleTimeoutMillis: 5000,
   connectionTimeoutMillis: 10000,
@@ -151,12 +152,12 @@ function ensureDatabase() {
 
 app.get('/api/health', (_req, res) => res.json({
   ok: true,
-  database: process.env.DATABASE_URL ? 'configured' : 'missing DATABASE_URL',
+  database: databaseUrl ? 'configured' : 'missing DATABASE_URL',
 }));
 
 app.use(async (_req, _res, next) => {
-  if (!process.env.DATABASE_URL) {
-    const error = new Error('DATABASE_URL is not configured. Set it in the Vercel project environment variables.');
+  if (!databaseUrl) {
+    const error = new Error('DATABASE_URL is not configured. Set DATABASE_URL (or a Vercel Postgres connection string) in the Vercel project environment variables, then redeploy.');
     error.status = 503;
     return next(error);
   }
