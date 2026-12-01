@@ -17,6 +17,16 @@ A full-stack stock/material control system for construction projects.
 - Node.js 20.19+
 - PostgreSQL database (the production deployment can use Neon)
 
+## Run everything from the repository root
+The root `package.json` collects the two services as npm workspaces. From this folder:
+
+```bash
+npm install
+npm run dev
+```
+
+This starts the API on http://localhost:4000 and the web app on http://localhost:5173 together. Other root scripts: `npm run build` (frontend production build), `npm run start` (API only), `npm run dev:backend`, and `npm run dev:frontend`.
+
 ## Run backend
 Create `backend/.env` from `.env.example` and set `DATABASE_URL` to your PostgreSQL connection string. Keep `.env` private; it is ignored by Git.
 

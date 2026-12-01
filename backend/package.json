@@ -2,6 +2,6 @@
   "name":"construction-inventory-api",
   "version":"1.0.0",
   "type":"module",
-  "scripts":{"dev":"node --env-file=.env --watch src/server.js","start":"node --env-file=.env src/server.js"},
+  "scripts":{"dev":"node --env-file=.env --watch-path=src src/server.js","start":"node --env-file=.env src/server.js"},
   "dependencies":{"cors":"^2.8.5","express":"^4.21.2","pg":"^8.16.3"}
 }
