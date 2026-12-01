@@ -16,7 +16,7 @@
     "frontend": {
       "root": "frontend",
       "framework": "vite",
-      "installCommand": "npm ci",
+      "installCommand": "npm ci --include=optional",
       "buildCommand": "npm run build",
       "outputDirectory": "dist",
       "devCommand": "npm run dev -- --host 0.0.0.0"
