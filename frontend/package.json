@@ -2,6 +2,6 @@
   "name":"construction-inventory-web","version":"1.0.0","private":true,"type":"module","engines":{"node":"22.x"},
   "scripts":{"dev":"vite","build":"vite build","preview":"vite preview"},
   "dependencies":{"@vitejs/plugin-react":"latest","vite":"latest","react":"latest","react-dom":"latest","lucide-react":"latest"},
-  "optionalDependencies":{"@rolldown/binding-linux-x64-gnu":"^1.3.4"},
+  "optionalDependencies":{"@rolldown/binding-linux-x64-gnu":"^1.3.4","lightningcss-linux-x64-gnu":"1.33.0"},
   "devDependencies":{}
 }
