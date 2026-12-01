@@ -5,7 +5,7 @@
       "root": "backend",
       "framework": "express",
       "entrypoint": "src/server.js",
-      "installCommand": "npm ci --workspaces=false --prefix .",
+      "installCommand": "npm ci --workspaces=false --prefix \"$PWD\"",
       "devCommand": "npm run dev",
       "functions": {
         "src/server.js": {
