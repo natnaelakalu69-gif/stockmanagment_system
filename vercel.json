@@ -5,7 +5,7 @@
       "root": "backend",
       "framework": "express",
       "entrypoint": "src/server.js",
-      "installCommand": "npm install --workspace=backend --install-strategy=nested",
+      "installCommand": "npm ci",
       "devCommand": "npm run dev",
       "functions": {
         "src/server.js": {
