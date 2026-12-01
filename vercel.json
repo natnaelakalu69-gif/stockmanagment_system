@@ -5,7 +5,7 @@
       "root": "backend",
       "framework": "express",
       "entrypoint": "src/server.js",
-      "installCommand": "npm ci --workspaces=false",
+      "installCommand": "npm ci --workspaces=false --prefix .",
       "devCommand": "npm run dev",
       "functions": {
         "src/server.js": {
