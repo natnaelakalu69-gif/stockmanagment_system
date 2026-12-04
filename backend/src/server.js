@@ -16,6 +16,15 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
 
+// Express 4 does not forward rejected promises to the error middleware, so an
+// async database error would crash the process. Wrap async route handlers.
+const asyncRoute = (handler) => (req, res, next) => Promise.resolve(handler(req, res, next)).catch(next);
+for (const method of ['get', 'post', 'put', 'patch', 'delete']) {
+  const register = app[method].bind(app);
+  app[method] = (route, ...handlers) => register(route, ...handlers.map((handler) =>
+    typeof handler === 'function' && handler.length < 4 ? asyncRoute(handler) : handler));
+}
+
 const roles = ['Admin', 'Storekeeper', 'Site Engineer', 'Procurement', 'Manager'];
 const roleGroups = {
   inventory: ['Admin', 'Storekeeper'],
@@ -571,10 +580,10 @@ app.get('/api/reports/usage',async(req,res)=>res.json(await query(`SELECT m.id,m
   COALESCE(SUM(CASE WHEN t.type='IN' THEN t.quantity ELSE 0 END),0) received,
   COALESCE(SUM(CASE WHEN t.type='OUT' THEN t.quantity*t.unit_cost WHEN t.type='RETURN' THEN -t.quantity*t.unit_cost ELSE 0 END),0) usage_value
   FROM materials m LEFT JOIN transactions t ON t.material_id=m.id GROUP BY m.id ORDER BY used DESC,m.name`)));
-app.get('/api/reports/consumption',async(req,res)=>res.json(await query(`SELECT (t.created_at::date)::text day,m.code,m.name,m.unit,p.name project_name,
+app.get('/api/reports/consumption',async(req,res)=>res.json(await query(`SELECT (t.created_at::date)::text AS "day",m.code,m.name,m.unit,p.name project_name,
   SUM(CASE WHEN t.type='OUT' THEN t.quantity WHEN t.type='RETURN' THEN -t.quantity ELSE 0 END) consumed
   FROM transactions t JOIN materials m ON m.id=t.material_id LEFT JOIN projects p ON p.id=t.project_id
-  WHERE t.type IN ('OUT','RETURN') GROUP BY t.created_at::date,m.id,m.code,m.name,m.unit,p.name ORDER BY day DESC,m.name`)));
+  WHERE t.type IN ('OUT','RETURN') GROUP BY t.created_at::date,m.id,m.code,m.name,m.unit,p.name ORDER BY "day" DESC,m.name`)));
 app.get('/api/reports/period',async(req,res)=>{
   const period=req.query.period;
   const expressions={daily:'created_at::date',weekly:"to_char(created_at,'IYYY-IW')",monthly:"to_char(created_at,'YYYY-MM')",yearly:"to_char(created_at,'YYYY')" };
