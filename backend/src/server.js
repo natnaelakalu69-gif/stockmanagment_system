@@ -12,6 +12,12 @@ const pool = new Pool({
   connectionTimeoutMillis: 10000,
 });
 
+// Idle database connections can be dropped by the hosted Postgres provider.
+// Without this listener that event is unhandled and crashes the process.
+pool.on('error', (error) => {
+  console.error('Unexpected database pool error:', error.message);
+});
+
 const app = express();
 app.use(cors());
 app.use(express.json({ limit: '1mb' }));
@@ -218,16 +224,20 @@ function positive(value) {
   return Number.isFinite(number) && number > 0 ? number : null;
 }
 async function requireAuth(req, res, next) {
-  const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
-  if (!token) return res.status(401).json({ error: 'Authentication required' });
-  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
-  const session = await scalar(`SELECT u.id,u.username,u.role,u.active,s.token_hash
-    FROM sessions s JOIN users u ON u.id=s.user_id
-    WHERE s.token_hash=$1 AND s.expires_at>NOW()`, [tokenHash]);
-  if (!session || !session.active) return res.status(401).json({ error: 'Session expired or inactive' });
-  req.user = session;
-  req.sessionHash = tokenHash;
-  next();
+  try {
+    const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
+    if (!token) return res.status(401).json({ error: 'Authentication required' });
+    const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+    const session = await scalar(`SELECT u.id,u.username,u.role,u.active,s.token_hash
+      FROM sessions s JOIN users u ON u.id=s.user_id
+      WHERE s.token_hash=$1 AND s.expires_at>NOW()`, [tokenHash]);
+    if (!session || !session.active) return res.status(401).json({ error: 'Session expired or inactive' });
+    req.user = session;
+    req.sessionHash = tokenHash;
+    next();
+  } catch (error) {
+    next(error);
+  }
 }
 function allow(...allowedRoles) {
   return (req, res, next) => {
