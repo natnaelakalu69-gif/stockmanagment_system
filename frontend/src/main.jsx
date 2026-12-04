@@ -312,7 +312,7 @@ function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
 function PageContent({ page, props, setPage, search, setSearch }) {
   const { data, user } = props;
   switch (page) {
-    case 'Dashboard': return <Dashboard data={data} setPage={setPage} />;
+    case 'Dashboard': return <Dashboard data={data} transactions={props.transactions} usage={props.usage} setPage={setPage} />;
     case 'Materials': return <Materials rows={props.materials} allMaterials={props.allMaterials} search={search} setSearch={setSearch} {...props} />;
     case 'Categories': return <Categories api={props.api} categories={props.categories} refresh={props.refresh} />;
     case 'Stock In': return <StockMovement type="IN" {...props} />;
@@ -337,7 +337,47 @@ function PageContent({ page, props, setPage, search, setSearch }) {
   }
 }
 
-function Dashboard({ data, setPage }) {
+function Dashboard({ data, transactions = [], usage = [], setPage }) {
+  const materials = data.materials || [];
+  const money = (value) => `ETB ${Math.round(value).toLocaleString()}`;
+  const dayKey = (value) => {
+    const date = new Date(value);
+    if (Number.isNaN(date.getTime())) return '';
+    return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  };
+
+  const categoryTotals = new Map();
+  for (const material of materials) {
+    const key = material.category || 'Other';
+    categoryTotals.set(key, (categoryTotals.get(key) || 0) + Number(material.stock) * Number(material.unit_cost));
+  }
+  const categoryRows = [...categoryTotals.entries()].filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
+  const maxCategory = Math.max(1, ...categoryRows.map(([, value]) => value));
+
+  const days = [];
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  for (let offset = 6; offset >= 0; offset -= 1) {
+    const date = new Date(today);
+    date.setDate(today.getDate() - offset);
+    days.push({ key: dayKey(date), label: date.toLocaleDateString(undefined, { weekday: 'short' }), in: 0, out: 0 });
+  }
+  const dayIndex = new Map(days.map((day) => [day.key, day]));
+  for (const transaction of transactions) {
+    const day = dayIndex.get(dayKey(transaction.created_at));
+    if (!day) continue;
+    const value = Number(transaction.quantity) * Number(transaction.unit_cost || 0);
+    if (transaction.type === 'IN') day.in += value;
+    else if (transaction.type === 'OUT') day.out += value;
+  }
+  const maxDay = Math.max(1, ...days.flatMap((day) => [day.in, day.out]));
+
+  const topUsed = [...usage].filter((item) => Number(item.used) > 0).sort((a, b) => Number(b.used) - Number(a.used)).slice(0, 6);
+  const maxUsed = Math.max(1, ...topUsed.map((item) => Number(item.used)));
+  const inStock = materials.filter((material) => Number(material.stock) > Number(material.min_stock)).length;
+  const lowStock = materials.length - inStock;
+  const health = materials.length ? Math.round((inStock / materials.length) * 100) : 0;
+
   return (
     <>
       <section className="cards">
@@ -346,6 +386,69 @@ function Dashboard({ data, setPage }) {
         <Card title="Transactions" value={data.totalTransactions} icon={<RefreshCw />} />
         <Card title="Low Stock" value={data.lowStock} danger icon={<AlertTriangle />} />
       </section>
+
+      <section className="analytics-grid">
+        <div className="panel">
+          <h2>Stock Value by Category</h2>
+          {categoryRows.length ? (
+            <div className="bar-list">
+              {categoryRows.map(([category, value]) => (
+                <div className="bar-row" key={category}>
+                  <span className="bar-label" title={category}>{category}</span>
+                  <div className="bar-track"><div className="bar-fill" style={{ width: `${(value / maxCategory) * 100}%` }} /></div>
+                  <span className="bar-value">{money(value)}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="empty-note">No stock value recorded yet.</p>}
+        </div>
+
+        <div className="panel">
+          <h2>Stock Movement — Last 7 Days</h2>
+          <div className="trend-chart">
+            {days.map((day) => (
+              <div className="trend-col" key={day.key}>
+                <div className="trend-bars" title={`${day.label}: in ${money(day.in)}, out ${money(day.out)}`}>
+                  <div className="trend-bar in" style={{ height: `${(day.in / maxDay) * 100}%` }} />
+                  <div className="trend-bar out" style={{ height: `${(day.out / maxDay) * 100}%` }} />
+                </div>
+                <span className="trend-day">{day.label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="legend"><span><i className="in" />Stock in</span><span><i className="out" />Stock out</span></div>
+        </div>
+      </section>
+
+      <section className="analytics-grid">
+        <div className="panel">
+          <div className="pt"><h2>Top Used Materials</h2><button onClick={() => setPage('Reports')}>View reports</button></div>
+          {topUsed.length ? (
+            <div className="bar-list">
+              {topUsed.map((item) => (
+                <div className="bar-row" key={item.id}>
+                  <span className="bar-label" title={`${item.code} — ${item.name}`}>{item.name}</span>
+                  <div className="bar-track"><div className="bar-fill orange" style={{ width: `${(Number(item.used) / maxUsed) * 100}%` }} /></div>
+                  <span className="bar-value">{Number(item.used).toLocaleString()} {item.unit}</span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="empty-note">No materials issued yet.</p>}
+        </div>
+
+        <div className="panel">
+          <h2>Inventory Health</h2>
+          <div className="health-total">{health}%<small>of materials are above minimum stock</small></div>
+          <div className="health-bar"><div className="health-fill" style={{ width: `${health}%` }} /></div>
+          <div className="health-stats">
+            <span><b>{inStock}</b> In stock</span>
+            <span><b className="danger-text">{lowStock}</b> Low stock</span>
+            <span><b>{materials.length}</b> Total</span>
+          </div>
+          <button className="health-link" onClick={() => setPage('Low Stock Alerts')}>Review low stock</button>
+        </div>
+      </section>
+
       <section className="grid">
         <div className="panel"><div className="pt"><h2>Current Stock</h2><button onClick={() => setPage('Materials')}>View all</button></div><Table rows={data.materials.slice(0, 8)} material paginate={false} /></div>
         <div className="panel"><h2>Low-stock Alerts</h2>
