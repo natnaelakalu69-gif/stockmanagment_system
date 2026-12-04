@@ -1,12 +1,17 @@
 import { spawn } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const npmCli = process.env.npm_execpath;
-const command = npmCli ? process.execPath : 'npm';
+const command = npmCli
+  ? process.execPath
+  : process.platform === 'win32' ? 'npm.cmd' : 'npm';
 const npmArgs = npmCli ? [npmCli] : [];
 
 const services = [
-  { name: 'backend', args: [...npmArgs, 'run', 'dev', '--workspace', 'backend'] },
-  { name: 'frontend', args: [...npmArgs, 'run', 'dev', '--workspace', 'frontend'] },
+  { name: 'backend', cwd: path.join(root, 'backend'), args: [...npmArgs, 'run', 'dev'] },
+  { name: 'frontend', cwd: path.join(root, 'frontend'), args: [...npmArgs, 'run', 'dev'] },
 ];
 
 const children = [];
@@ -23,8 +28,14 @@ function shutdown(code = 0) {
 
 for (const service of services) {
   const child = spawn(command, service.args, {
+    cwd: service.cwd,
     stdio: 'inherit',
     env: process.env,
+  });
+
+  child.on('error', (error) => {
+    console.error(`[${service.name}] failed to start: ${error.message}`);
+    shutdown(1);
   });
 
   child.on('exit', (code) => {

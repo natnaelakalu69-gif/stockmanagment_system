@@ -2,18 +2,15 @@
   "name": "construction-inventory-system",
   "version": "1.0.0",
   "private": true,
-  "workspaces": [
-    "backend",
-    "frontend"
-  ],
   "engines": {
     "node": "22.x"
   },
   "scripts": {
+    "setup": "npm --prefix backend install && npm --prefix frontend install",
     "dev": "node scripts/dev.mjs",
-    "dev:backend": "npm run dev --workspace backend",
-    "dev:frontend": "npm run dev --workspace frontend",
-    "build": "npm run build --workspace frontend",
-    "start": "npm run start --workspace backend"
+    "dev:backend": "npm --prefix backend run dev",
+    "dev:frontend": "npm --prefix frontend run dev",
+    "build": "npm --prefix frontend run build",
+    "start": "npm --prefix backend run start"
   }
 }

@@ -2,13 +2,13 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "services": {
     "backend": {
-      "root": ".",
+      "root": "backend",
       "framework": "express",
-      "entrypoint": "backend/src/server.js",
+      "entrypoint": "src/server.js",
       "installCommand": "npm ci",
-      "devCommand": "npm run dev --workspace backend",
+      "devCommand": "npm run dev",
       "functions": {
-        "backend/src/server.js": {
+        "src/server.js": {
           "maxDuration": 30
         }
       }
