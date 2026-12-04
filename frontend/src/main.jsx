@@ -312,7 +312,7 @@ function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
 function PageContent({ page, props, setPage, search, setSearch }) {
   const { data, user } = props;
   switch (page) {
-    case 'Dashboard': return <Dashboard data={data} transactions={props.transactions} usage={props.usage} setPage={setPage} />;
+    case 'Dashboard': return <Dashboard data={data} transactions={props.transactions} transfers={props.transfers} usage={props.usage} setPage={setPage} />;
     case 'Materials': return <Materials rows={props.materials} allMaterials={props.allMaterials} search={search} setSearch={setSearch} {...props} />;
     case 'Categories': return <Categories api={props.api} categories={props.categories} refresh={props.refresh} />;
     case 'Stock In': return <StockMovement type="IN" {...props} />;
@@ -337,7 +337,8 @@ function PageContent({ page, props, setPage, search, setSearch }) {
   }
 }
 
-function Dashboard({ data, transactions = [], usage = [], setPage }) {
+function Dashboard({ data, transactions = [], transfers = [], usage = [], setPage }) {
+  const [activityType, setActivityType] = useState('ALL');
   const materials = data.materials || [];
   const money = (value) => `ETB ${Math.round(value).toLocaleString()}`;
   const dayKey = (value) => {
@@ -369,6 +370,28 @@ function Dashboard({ data, transactions = [], usage = [], setPage }) {
   const inStock = materials.filter((material) => Number(material.stock) > Number(material.min_stock)).length;
   const lowStock = materials.length - inStock;
   const health = materials.length ? Math.round((inStock / materials.length) * 100) : 0;
+  const activity = [
+    ...transactions.filter((row) => row.type === 'IN' || row.type === 'OUT').map((row) => ({
+      id: `transaction-${row.id}`,
+      created_at: row.created_at,
+      type: row.type,
+      material: `${row.code} — ${row.name}`,
+      quantity: `${Math.abs(Number(row.quantity)).toLocaleString()} ${row.unit}`,
+      location: row.warehouse_name || '—',
+      reference: row.reference || '—',
+    })),
+    ...transfers.map((row) => ({
+      id: `transfer-${row.id}`,
+      created_at: row.created_at,
+      type: 'TRANSFER',
+      material: row.items || '—',
+      quantity: '—',
+      location: `${row.source_name} → ${row.destination_name}`,
+      reference: row.reference || '—',
+    })),
+  ].filter((row) => activityType === 'ALL' || row.type === activityType)
+    .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
+  const { pageRows: activityRows, controls: activityControls } = usePagination(activity);
 
   return (
     <>
@@ -395,6 +418,39 @@ function Dashboard({ data, transactions = [], usage = [], setPage }) {
           </div>
           <div className="legend"><span><i className="in" />Stock in</span><span><i className="out" />Stock out</span></div>
         </div>
+      </section>
+
+      <section className="panel">
+        <div className="toolbar">
+          <h2>Recent Stock Activity</h2>
+          <Select
+            label="Filter activity"
+            value={activityType}
+            onChange={setActivityType}
+            options={[
+              { value: 'ALL', label: 'All activity' },
+              { value: 'IN', label: 'Stock in' },
+              { value: 'OUT', label: 'Stock out' },
+              { value: 'TRANSFER', label: 'Transfers' },
+            ]}
+          />
+        </div>
+        <div className="tablewrap"><table>
+          <thead><tr><th>Date</th><th>Activity</th><th>Material / Items</th><th>Quantity</th><th>Warehouse / Route</th><th>Reference</th></tr></thead>
+          <tbody>{activityRows.map((row) => (
+            <tr key={row.id}>
+              <td>{row.created_at}</td>
+              <td>{row.type === 'IN' ? 'Stock in' : row.type === 'OUT' ? 'Stock out' : 'Transfer'}</td>
+              <td>{row.material}</td>
+              <td>{row.quantity}</td>
+              <td>{row.location}</td>
+              <td>{row.reference}</td>
+            </tr>
+          ))}</tbody>
+        </table>
+        {!activity.length && <p className="empty-state">No stock activity to display.</p>}
+        </div>
+        {activityControls}
       </section>
 
       <section className="analytics-grid">
