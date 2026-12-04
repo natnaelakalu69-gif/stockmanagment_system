@@ -96,6 +96,7 @@ async function initializeDatabase() {
       status TEXT NOT NULL DEFAULT 'OPEN', expected_at TEXT, notes TEXT DEFAULT '', created_by INTEGER,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    ALTER TABLE purchase_orders ADD COLUMN IF NOT EXISTS po_box TEXT NOT NULL DEFAULT '';
     CREATE TABLE IF NOT EXISTS purchase_order_items (
       id SERIAL PRIMARY KEY, purchase_order_id INTEGER NOT NULL REFERENCES purchase_orders(id) ON DELETE CASCADE,
       material_id INTEGER NOT NULL REFERENCES materials(id), quantity DOUBLE PRECISION NOT NULL,
@@ -511,7 +512,7 @@ app.get('/api/purchase-orders', async (req,res) => {
   res.json(orders);
 });
 app.post('/api/purchase-orders',allow(...roleGroups.procurement),async(req,res)=>{
-  const {supplier_id,expected_at,notes,items}=req.body;
+  const {supplier_id,expected_at,po_box,notes,items}=req.body;
   if (!await transactionExists(supplier_id,'suppliers','id')||!Array.isArray(items)||!items.length) return res.status(400).json({error:'Select a supplier and add at least one item'});
   const prepared=items.map(item=>({materialId:Number(item.material_id),quantity:positive(item.quantity),unitCost:Number(item.unit_cost)}));
   if(prepared.some(item=>!item.materialId||!item.quantity||!Number.isFinite(item.unitCost)||item.unitCost<0)) return res.status(400).json({error:'Order items need valid materials, quantities, and costs'});
@@ -520,7 +521,7 @@ app.post('/api/purchase-orders',allow(...roleGroups.procurement),async(req,res)=
   try{
     await client.query('BEGIN');
     const number=`PO-${new Date().toISOString().slice(0,10).replaceAll('-','')}-${crypto.randomBytes(2).toString('hex').toUpperCase()}`;
-    const order=await client.query('INSERT INTO purchase_orders(number,supplier_id,expected_at,notes,created_by) VALUES ($1,$2,$3,$4,$5) RETURNING id',[number,supplier_id,expected_at||null,notes||'',req.user.id]);
+    const order=await client.query('INSERT INTO purchase_orders(number,supplier_id,expected_at,po_box,notes,created_by) VALUES ($1,$2,$3,$4,$5,$6) RETURNING id',[number,supplier_id,expected_at||null,String(po_box||'').trim(),notes||'',req.user.id]);
     for(const item of prepared) await client.query('INSERT INTO purchase_order_items(purchase_order_id,material_id,quantity,unit_cost) VALUES ($1,$2,$3,$4)',[order.rows[0].id,item.materialId,item.quantity,item.unitCost]);
     await client.query('COMMIT'); await audit(req.user,'CREATE','purchase_order',order.rows[0].id,number);
     res.status(201).json({id:order.rows[0].id,number});

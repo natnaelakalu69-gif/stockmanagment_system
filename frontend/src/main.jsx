@@ -882,17 +882,18 @@ function Suppliers({ api: client, suppliers, refresh, user }) {
 }
 
 function PurchaseOrders({ api: client, allMaterials, suppliers, purchaseOrders, refresh, user }) {
-  const [form, setForm] = useState({ supplier_id: '', material_id: '', quantity: 1, unit_cost: 0, expected_at: '', notes: '' });
+  const [form, setForm] = useState({ supplier_id: '', material_id: '', quantity: 1, unit_cost: 0, expected_at: '', po_box: '', notes: '' });
   const canCreate = ['Admin', 'Procurement'].includes(user.role);
   const { pageRows, controls } = usePagination(purchaseOrders);
+  const savedPoBoxes = [...new Set(purchaseOrders.map((order) => order.po_box).filter(Boolean))];
   return <>
     <div className="panel"><h2>Purchase Orders</h2>{pageRows.map((order) => <div className="record-row" key={order.id}>
-      <div><b>{order.number}</b><small>{order.supplier_name} · Expected {order.expected_at || 'not set'}</small><small>{order.items.map((item) => `${item.code}: ${item.received_quantity}/${item.quantity} ${item.unit}`).join(' · ')}</small></div>
+      <div><b>{order.number}</b><small>{order.supplier_name} · Expected {order.expected_at || 'not set'}</small>{order.po_box && <small>PO Box: {order.po_box}</small>}<small>{order.items.map((item) => `${item.code}: ${item.received_quantity}/${item.quantity} ${item.unit}`).join(' · ')}</small></div>
       <span className={`badge ${order.status === 'CLOSED' ? 'ok' : 'bad'}`}>{order.status}</span>
     </div>)}{controls}</div>
     {canCreate && <FormCard title="Create Purchase Order" submitLabel="Create PO" onSubmit={async () => {
       await client('/purchase-orders', { method: 'POST', body: JSON.stringify({
-        supplier_id: Number(form.supplier_id), expected_at: form.expected_at || null, notes: form.notes,
+        supplier_id: Number(form.supplier_id), expected_at: form.expected_at || null, po_box: form.po_box, notes: form.notes,
         items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity), unit_cost: Number(form.unit_cost) }],
       }) });
       await refresh();
@@ -905,6 +906,7 @@ function PurchaseOrders({ api: client, allMaterials, suppliers, purchaseOrders, 
       <Input label="Quantity" required type="number" min="0.01" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
       <Input label="Unit cost" required type="number" min="0" value={form.unit_cost} onChange={(value) => setForm({ ...form, unit_cost: value })} />
       <Input label="Expected date" type="date" value={form.expected_at} onChange={(value) => setForm({ ...form, expected_at: value })} />
+      <ComboInput label="PO Box" value={form.po_box} onChange={(value) => setForm({ ...form, po_box: value })} options={savedPoBoxes} placeholder="Choose a saved PO Box or type a new one" />
       <Input label="Notes" value={form.notes} onChange={(value) => setForm({ ...form, notes: value })} />
     </div></FormCard>}
   </>;
