@@ -364,6 +364,10 @@ function Materials({ rows, allMaterials, search, setSearch, api: client, refresh
   const [currentPage, setCurrentPage] = useState(1);
   const [actionError, setActionError] = useState('');
   const canCreate = ['Admin', 'Storekeeper', 'Procurement'].includes(user.role);
+  const categorySuggestions = [...new Set([
+    'Cement', 'Steel/Rebar', 'Sand', 'Aggregate', 'Blocks', 'Bricks', 'Electrical/Plumbing', 'Other',
+    ...allMaterials.map((material) => material.category),
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
   const visiblePage = Math.min(currentPage, pageCount);
   const visibleRows = rows.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
@@ -427,7 +431,7 @@ function Materials({ rows, allMaterials, search, setSearch, api: client, refresh
         <div className="form-grid">
           <Input label="Code" required value={form.code} onChange={(value) => setForm({ ...form, code: value })} />
           <Input label="Material name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
-          <Select label="Category" value={form.category} onChange={(value) => setForm({ ...form, category: value })} options={['Cement', 'Steel/Rebar', 'Sand', 'Aggregate', 'Blocks', 'Bricks', 'Electrical/Plumbing', 'Other']} />
+          <Input label="Category" required listId="material-category-options" suggestions={categorySuggestions} placeholder="Type or choose a category" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
           <Input label="Unit" required value={form.unit} onChange={(value) => setForm({ ...form, unit: value })} />
           <Input label="Minimum stock" type="number" min="0" value={form.min_stock} onChange={(value) => setForm({ ...form, min_stock: value })} />
           <Input label="Unit cost (ETB)" type="number" min="0" value={form.unit_cost} onChange={(value) => setForm({ ...form, unit_cost: value })} />
@@ -475,8 +479,8 @@ function FormCard({ title, submitLabel = 'Save', onSubmit, children }) {
   return <form className="panel module-form" onSubmit={submit}><h2>{title}</h2>{children}{error && <div className="form-error" role="alert">{error}</div>}<button className="primary" disabled={saving}><Plus size={16} />{saving ? 'Saving…' : submitLabel}</button></form>;
 }
 
-function Input({ label, value, onChange, type = 'text', required = false, min, placeholder }) {
-  return <label className="field">{label}<input required={required} type={type} min={min} placeholder={placeholder} value={value ?? ''} onChange={(event) => onChange(event.target.value)} /></label>;
+function Input({ label, value, onChange, type = 'text', required = false, min, placeholder, listId, suggestions }) {
+  return <label className="field">{label}<input required={required} type={type} min={min} placeholder={placeholder} list={listId} autoComplete="off" value={value ?? ''} onChange={(event) => onChange(event.target.value)} />{listId && suggestions && <datalist id={listId}>{suggestions.map((suggestion) => <option key={suggestion} value={suggestion} />)}</datalist>}</label>;
 }
 
 function Select({ label, value, onChange, options, required = false, emptyLabel }) {
