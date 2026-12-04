@@ -287,6 +287,43 @@
   max-width: 340px;
 }
 
+.category-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.category-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  border-radius: 999px;
+  background: #eef2f7;
+  color: #26313f;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.category-chip button {
+  width: 20px;
+  height: 20px;
+  border: 0;
+  border-radius: 50%;
+  background: #d8e0ea;
+  color: #334155;
+  font-size: 14px;
+  line-height: 1;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.category-chip button:hover {
+  background: #cbd5e1;
+  color: #b91c1c;
+}
+
 @media (max-width: 760px) {
   .form-grid {
     grid-template-columns: 1fr;

@@ -15,6 +15,7 @@ const roles = ['Admin', 'Storekeeper', 'Site Engineer', 'Procurement', 'Manager'
 const roleAccess = {
   Dashboard: roles,
   Materials: roles,
+  Categories: ['Admin', 'Storekeeper', 'Procurement'],
   'Stock In': ['Admin', 'Storekeeper'],
   'Stock Out': ['Admin', 'Storekeeper'],
   Transfer: ['Admin', 'Storekeeper'],
@@ -85,6 +86,7 @@ function App() {
   const [serviceError, setServiceError] = useState('');
   const [data, setData] = useState(null);
   const [materials, setMaterials] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [projects, setProjects] = useState([]);
   const [warehouses, setWarehouses] = useState([]);
@@ -103,6 +105,7 @@ function App() {
       const paths = [
         '/dashboard', '/materials', '/transactions', '/projects', '/warehouses',
         '/suppliers', '/purchase-orders', '/grns', '/requests', '/transfers', '/reports/usage',
+        '/categories',
       ];
       const results = await Promise.all(paths.map((path) => api(path)));
       setData(results[0]);
@@ -116,6 +119,7 @@ function App() {
       setRequests(results[8]);
       setTransfers(results[9]);
       setUsage(results[10]);
+      setCategories(results[11]);
       if (activeUser?.role === 'Admin') setUsers(await api('/users'));
       else setUsers([]);
       if (['Admin', 'Manager'].includes(activeUser?.role)) setAuditLogs(await api('/audit'));
@@ -203,7 +207,7 @@ function App() {
   if (!data) return <div className="loading">{serviceError || 'Loading dashboard…'} <button onClick={() => refreshData()}>Retry</button></div>;
 
   const nav = [
-    ['Dashboard', LayoutDashboard], ['Materials', Boxes],
+    ['Dashboard', LayoutDashboard], ['Materials', Boxes], ['Categories', Settings],
     ['Stock In', ArrowDownToLine], ['Stock Out', ArrowUpFromLine],
     ['Transfer', ArrowLeftRight], ['Adjustment', Settings], ['Stock Return', RefreshCw],
     ['Projects / Sites', MapPin], ['Warehouses', Building2], ['Suppliers', Truck],
@@ -218,7 +222,7 @@ function App() {
     `${material.name} ${material.code} ${material.category}`.toLowerCase().includes(search.toLowerCase()),
   );
   const pageProps = {
-    api, user, data, materials: filteredMaterials, allMaterials: materials, transactions,
+    api, user, data, materials: filteredMaterials, allMaterials: materials, categories, transactions,
     projects, warehouses, suppliers, purchaseOrders, grns, requests, transfers, usage,
     users, auditLogs, refresh: () => refreshData(user),
   };
@@ -310,6 +314,7 @@ function PageContent({ page, props, setPage, search, setSearch }) {
   switch (page) {
     case 'Dashboard': return <Dashboard data={data} setPage={setPage} />;
     case 'Materials': return <Materials rows={props.materials} allMaterials={props.allMaterials} search={search} setSearch={setSearch} {...props} />;
+    case 'Categories': return <Categories api={props.api} categories={props.categories} refresh={props.refresh} />;
     case 'Stock In': return <StockMovement type="IN" {...props} />;
     case 'Stock Out': return <StockMovement type="OUT" {...props} />;
     case 'Transfer': return <TransferScreen {...props} />;
@@ -357,7 +362,64 @@ function Card({ title, value, icon, danger }) {
   return <div className="card"><div className={`ico ${danger ? 'danger' : ''}`}>{icon}</div><div><span>{title}</span><strong>{value}</strong></div></div>;
 }
 
-function Materials({ rows, allMaterials, search, setSearch, api: client, refresh, user }) {
+function Categories({ api: client, categories, refresh }) {
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function addCategory(event) {
+    event.preventDefault();
+    setError('');
+    setSaving(true);
+    try {
+      await client('/categories', { method: 'POST', body: JSON.stringify({ name }) });
+      setName('');
+      await refresh();
+    } catch (submitError) {
+      setError(submitError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function removeCategory(category) {
+    if (!window.confirm(`Remove "${category.name}" from the category list?`)) return;
+    setError('');
+    try {
+      await client(`/categories/${category.id}`, { method: 'DELETE' });
+      await refresh();
+    } catch (removeError) {
+      setError(removeError.message);
+    }
+  }
+
+  return (
+    <>
+      <div className="panel">
+        <h2>Material Categories</h2>
+        {error && <div className="form-error" role="alert">{error}</div>}
+        <div className="category-chips">
+          {categories.map((category) => (
+            <span className="category-chip" key={category.id}>
+              {category.name}
+              <button type="button" title={`Remove ${category.name}`} aria-label={`Remove ${category.name}`} onClick={() => removeCategory(category)}>×</button>
+            </span>
+          ))}
+        </div>
+        {!categories.length && <p>No categories yet. Add one below.</p>}
+      </div>
+      <form className="panel module-form" onSubmit={addCategory}>
+        <h2>Add Category</h2>
+        <div className="form-grid">
+          <Input label="Category name" required value={name} onChange={setName} placeholder="e.g. Paint" />
+        </div>
+        <button className="primary" disabled={saving}><Plus size={16} />{saving ? 'Adding…' : 'Add category'}</button>
+      </form>
+    </>
+  );
+}
+
+function Materials({ rows, allMaterials, categories = [], search, setSearch, api: client, refresh, user }) {
   const emptyForm = { code: '', name: '', category: 'Cement', unit: '', min_stock: 0, unit_cost: 0 };
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState(null);
@@ -366,7 +428,7 @@ function Materials({ rows, allMaterials, search, setSearch, api: client, refresh
   const [selectedMaterialId, setSelectedMaterialId] = useState('');
   const canCreate = ['Admin', 'Storekeeper', 'Procurement'].includes(user.role);
   const categorySuggestions = [...new Set([
-    'Cement', 'Steel/Rebar', 'Sand', 'Aggregate', 'Blocks', 'Bricks', 'Electrical/Plumbing', 'Other',
+    ...categories.map((category) => category.name),
     ...allMaterials.map((material) => material.category),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
   const filteredRows = selectedMaterialId

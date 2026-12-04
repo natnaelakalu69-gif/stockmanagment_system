@@ -75,6 +75,10 @@ async function initializeDatabase() {
       unit TEXT NOT NULL, min_stock DOUBLE PRECISION NOT NULL DEFAULT 0,
       unit_cost DOUBLE PRECISION NOT NULL DEFAULT 0, active INTEGER NOT NULL DEFAULT 1
     );
+    CREATE TABLE IF NOT EXISTS material_categories (
+      id SERIAL PRIMARY KEY, name TEXT NOT NULL UNIQUE,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
     CREATE TABLE IF NOT EXISTS stock_transfers (
       id SERIAL PRIMARY KEY, reference TEXT NOT NULL UNIQUE,
       source_warehouse_id INTEGER NOT NULL REFERENCES warehouses(id),
@@ -138,6 +142,11 @@ async function initializeDatabase() {
         SELECT id,'IN', CASE code WHEN 'CEM-001' THEN 300 WHEN 'STE-001' THEN 5 ELSE 50 END,
         unit_cost,1,CASE code WHEN 'CEM-001' THEN 'GRN-001' WHEN 'STE-001' THEN 'GRN-002' ELSE 'GRN-003' END
         FROM materials WHERE code IN ('CEM-001','STE-001','SND-001')`);
+    }
+    const categoryCount = Number((await client.query('SELECT COUNT(*) count FROM material_categories')).rows[0].count);
+    if (!categoryCount) {
+      await client.query(`INSERT INTO material_categories(name) VALUES
+        ('Cement'),('Steel/Rebar'),('Sand'),('Aggregate'),('Blocks'),('Bricks'),('Electrical/Plumbing'),('Other')`);
     }
     await client.query('COMMIT');
   } catch (error) {
@@ -357,6 +366,30 @@ app.delete('/api/materials/:id', allow(...roleGroups.materials), async (req, res
   if (pendingOrder || pendingRequest) return res.status(409).json({ error: 'Material is part of an open purchase order or request and cannot be deleted yet.' });
   await pool.query('UPDATE materials SET active=0 WHERE id=$1', [id]);
   await audit(req.user, 'ARCHIVE', 'material', id);
+  res.json({ ok: true });
+});
+
+app.get('/api/categories', async (req, res) => res.json(await query('SELECT * FROM material_categories ORDER BY name')));
+app.post('/api/categories', allow(...roleGroups.materials), async (req, res) => {
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  if (!name) return res.status(400).json({ error: 'Category name is required' });
+  if (name.length > 60) return res.status(400).json({ error: 'Category name must be 60 characters or fewer' });
+  try {
+    const result = await scalar('INSERT INTO material_categories(name) VALUES ($1) RETURNING id,name', [name]);
+    await audit(req.user, 'CREATE', 'category', result.id, name);
+    res.status(201).json(result);
+  } catch (error) {
+    res.status(409).json({ error: error.code === '23505' ? 'Category already exists' : error.message });
+  }
+});
+app.delete('/api/categories/:id', allow(...roleGroups.materials), async (req, res) => {
+  const id = Number(req.params.id);
+  const category = await scalar('SELECT * FROM material_categories WHERE id=$1', [id]);
+  if (!category) return res.status(404).json({ error: 'Category not found' });
+  const inUse = await scalar('SELECT 1 FROM materials WHERE active=1 AND LOWER(category)=LOWER($1) LIMIT 1', [category.name]);
+  if (inUse) return res.status(409).json({ error: 'This category is used by an active material and cannot be removed' });
+  await pool.query('DELETE FROM material_categories WHERE id=$1', [id]);
+  await audit(req.user, 'DELETE', 'category', id, category.name);
   res.json({ ok: true });
 });
 
