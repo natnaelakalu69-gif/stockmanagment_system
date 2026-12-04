@@ -212,6 +212,11 @@
   font-size: 12px;
 }
 
+.material-filter {
+  min-width: 260px;
+  max-width: 340px;
+}
+
 @media (max-width: 760px) {
   .form-grid {
     grid-template-columns: 1fr;

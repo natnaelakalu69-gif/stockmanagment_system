@@ -363,16 +363,20 @@ function Materials({ rows, allMaterials, search, setSearch, api: client, refresh
   const [editingId, setEditingId] = useState(null);
   const [currentPage, setCurrentPage] = useState(1);
   const [actionError, setActionError] = useState('');
+  const [selectedMaterialId, setSelectedMaterialId] = useState('');
   const canCreate = ['Admin', 'Storekeeper', 'Procurement'].includes(user.role);
   const categorySuggestions = [...new Set([
     'Cement', 'Steel/Rebar', 'Sand', 'Aggregate', 'Blocks', 'Bricks', 'Electrical/Plumbing', 'Other',
     ...allMaterials.map((material) => material.category),
   ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
-  const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
+  const filteredRows = selectedMaterialId
+    ? rows.filter((material) => String(material.id) === selectedMaterialId)
+    : rows;
+  const pageCount = Math.max(1, Math.ceil(filteredRows.length / PAGE_SIZE));
   const visiblePage = Math.min(currentPage, pageCount);
-  const visibleRows = rows.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
+  const visibleRows = filteredRows.slice((visiblePage - 1) * PAGE_SIZE, visiblePage * PAGE_SIZE);
 
-  useEffect(() => setCurrentPage(1), [search, rows.length]);
+  useEffect(() => setCurrentPage(1), [search, rows.length, selectedMaterialId]);
 
   function startEdit(material) {
     setEditingId(material.id);
@@ -419,11 +423,17 @@ function Materials({ rows, allMaterials, search, setSearch, api: client, refresh
       <div className="panel">
         <div className="toolbar">
           <div className="search"><Search size={16} /><input placeholder="Search material, code, category…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
-          <span className="list-count">{rows.length} materials</span>
+          <label className="field material-filter">Filter material
+            <select value={selectedMaterialId} onChange={(event) => setSelectedMaterialId(event.target.value)}>
+              <option value="">All materials ({allMaterials.length})</option>
+              {allMaterials.map((material) => <option key={material.id} value={material.id}>{material.code} — {material.name} (stock {Number(material.stock).toLocaleString()})</option>)}
+            </select>
+          </label>
+          <span className="list-count">{filteredRows.length} of {rows.length} materials</span>
         </div>
         {actionError && <div className="form-error" role="alert">{actionError}</div>}
         <Table rows={visibleRows} material paginate={false} onEdit={canCreate ? startEdit : undefined} onDelete={canCreate ? deleteMaterial : undefined} />
-        <Pagination total={rows.length} page={visiblePage} pageCount={pageCount} onChange={setCurrentPage} />
+        <Pagination total={filteredRows.length} page={visiblePage} pageCount={pageCount} onChange={setCurrentPage} />
       </div>
       {canCreate && <FormCard title={editingId ? 'Edit Material' : 'Add Material'} submitLabel={editingId ? 'Save changes' : 'Create material'} onSubmit={async () => {
         await saveMaterial();
@@ -438,7 +448,7 @@ function Materials({ rows, allMaterials, search, setSearch, api: client, refresh
         </div>
         {editingId && <button type="button" className="cancel-button" onClick={cancelEdit}>Cancel edit</button>}
       </FormCard>}
-      {!rows.length && <div className="panel">{allMaterials.length ? 'No materials match your search.' : 'No materials have been added.'}</div>}
+      {!filteredRows.length && <div className="panel">{allMaterials.length ? (selectedMaterialId ? 'The selected material does not match your search.' : 'No materials match your search.') : 'No materials have been added.'}</div>}
     </>
   );
 }

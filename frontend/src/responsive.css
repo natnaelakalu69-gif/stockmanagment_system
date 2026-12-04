@@ -69,4 +69,9 @@
   .search {
     width: 100%;
   }
+
+  .material-filter {
+    width: 100%;
+    max-width: none;
+  }
 }
