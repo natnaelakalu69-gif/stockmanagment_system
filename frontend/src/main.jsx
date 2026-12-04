@@ -346,14 +346,6 @@ function Dashboard({ data, transactions = [], usage = [], setPage }) {
     return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
   };
 
-  const categoryTotals = new Map();
-  for (const material of materials) {
-    const key = material.category || 'Other';
-    categoryTotals.set(key, (categoryTotals.get(key) || 0) + Number(material.stock) * Number(material.unit_cost));
-  }
-  const categoryRows = [...categoryTotals.entries()].filter(([, value]) => value > 0).sort((a, b) => b[1] - a[1]).slice(0, 6);
-  const maxCategory = Math.max(1, ...categoryRows.map(([, value]) => value));
-
   const days = [];
   const today = new Date();
   today.setHours(0, 0, 0, 0);
@@ -388,21 +380,6 @@ function Dashboard({ data, transactions = [], usage = [], setPage }) {
       </section>
 
       <section className="analytics-grid">
-        <div className="panel">
-          <h2>Stock Value by Category</h2>
-          {categoryRows.length ? (
-            <div className="bar-list">
-              {categoryRows.map(([category, value]) => (
-                <div className="bar-row" key={category}>
-                  <span className="bar-label" title={category}>{category}</span>
-                  <div className="bar-track"><div className="bar-fill" style={{ width: `${(value / maxCategory) * 100}%` }} /></div>
-                  <span className="bar-value">{money(value)}</span>
-                </div>
-              ))}
-            </div>
-          ) : <p className="empty-note">No stock value recorded yet.</p>}
-        </div>
-
         <div className="panel">
           <h2>Stock Movement — Last 7 Days</h2>
           <div className="trend-chart">

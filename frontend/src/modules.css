@@ -331,6 +331,10 @@
   margin-bottom: 20px;
 }
 
+.analytics-grid > .panel:only-child {
+  grid-column: 1 / -1;
+}
+
 .bar-list {
   display: flex;
   flex-direction: column;
