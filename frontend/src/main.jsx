@@ -574,7 +574,7 @@ function Materials({ rows, allMaterials, categories = [], search, setSearch, api
           <span className="list-count">{filteredRows.length} of {rows.length} materials</span>
         </div>
         {actionError && <div className="form-error" role="alert">{actionError}</div>}
-        <Table rows={visibleRows} material paginate={false} onEdit={canCreate ? startEdit : undefined} onDelete={canCreate ? deleteMaterial : undefined} />
+        <Table rows={visibleRows} material showTotals paginate={false} onEdit={canCreate ? startEdit : undefined} onDelete={canCreate ? deleteMaterial : undefined} />
         <Pagination total={filteredRows.length} page={visiblePage} pageCount={pageCount} onChange={setCurrentPage} />
       </div>
       {canCreate && <FormCard title={editingId ? 'Edit Material' : 'Add Material'} submitLabel={editingId ? 'Save changes' : 'Create material'} onSubmit={async () => {
@@ -595,12 +595,12 @@ function Materials({ rows, allMaterials, categories = [], search, setSearch, api
   );
 }
 
-function Table({ rows, material = false, onEdit, onDelete, paginate = true }) {
+function Table({ rows, material = false, showTotals = false, onEdit, onDelete, paginate = true }) {
   const { pageRows, controls } = usePagination(rows);
   const displayedRows = paginate ? pageRows : rows;
   return <div className="paginated-list"><div className="tablewrap"><table>
-    <thead><tr>{material && <th>Code</th>}<th>Material</th><th>Category</th><th>Stock</th><th>Unit</th><th>Min. Stock</th><th>Unit Cost</th><th>Status</th>{(onEdit || onDelete) && <th>Actions</th>}</tr></thead>
-    <tbody>{displayedRows.map((row) => <tr key={row.id}>{material && <td><b>{row.code}</b></td>}<td>{row.name}</td><td>{row.category}</td><td><b>{Number(row.stock).toLocaleString()}</b></td><td>{row.unit}</td><td>{row.min_stock}</td><td>ETB {Number(row.unit_cost).toLocaleString()}</td><td><span className={`badge ${row.stock <= row.min_stock ? 'bad' : 'ok'}`}>{row.stock <= row.min_stock ? 'Low Stock' : 'In Stock'}</span></td>{(onEdit || onDelete) && <td className="row-actions">{onEdit && <button type="button" onClick={() => onEdit(row)}>Edit</button>}{onDelete && <button type="button" className="delete-button" onClick={() => onDelete(row)}>Delete</button>}</td>}</tr>)}</tbody>
+    <thead><tr>{material && <th>Code</th>}<th>Material</th><th>Category</th>{showTotals && <><th>Total In</th><th>Total Out</th></>}<th>Stock</th><th>Unit</th><th>Min. Stock</th><th>Unit Cost</th><th>Status</th>{(onEdit || onDelete) && <th>Actions</th>}</tr></thead>
+    <tbody>{displayedRows.map((row) => <tr key={row.id}>{material && <td><b>{row.code}</b></td>}<td>{row.name}</td><td>{row.category}</td>{showTotals && <><td className="total-in">{Number(row.total_in ?? 0).toLocaleString()}</td><td className="total-out">{Number(row.total_out ?? 0).toLocaleString()}</td></>}<td><b>{Number(row.stock).toLocaleString()}</b></td><td>{row.unit}</td><td>{row.min_stock}</td><td>ETB {Number(row.unit_cost).toLocaleString()}</td><td><span className={`badge ${row.stock <= row.min_stock ? 'bad' : 'ok'}`}>{row.stock <= row.min_stock ? 'Low Stock' : 'In Stock'}</span></td>{(onEdit || onDelete) && <td className="row-actions">{onEdit && <button type="button" onClick={() => onEdit(row)}>Edit</button>}{onDelete && <button type="button" className="delete-button" onClick={() => onDelete(row)}>Delete</button>}</td>}</tr>)}</tbody>
   </table></div>{paginate && controls}</div>;
 }
 
@@ -682,6 +682,11 @@ function StockMovement({ type, api: client, allMaterials, warehouses, projects, 
   const [form, setForm] = useState({ material_id: '', quantity: 1, unit_cost: 0, warehouse_id: '', project_id: '', reference: '', notes: '' });
   const isIn = type === 'IN';
   const materials = allMaterials;
+  const selected = materials.find((row) => String(row.id) === String(form.material_id));
+  const currentStock = selected ? Number(selected.stock) : 0;
+  const quantity = Number(form.quantity) || 0;
+  const newStock = isIn ? currentStock + quantity : currentStock - quantity;
+  const shortage = !isIn && quantity > currentStock;
   return <>
     <FormCard title={isIn ? 'Receive Construction Materials' : 'Issue Materials'} submitLabel={isIn ? 'Record stock in' : 'Record stock out'} onSubmit={async () => {
       await client('/transactions', { method: 'POST', body: JSON.stringify({ ...form, type }) });
@@ -698,6 +703,25 @@ function StockMovement({ type, api: client, allMaterials, warehouses, projects, 
         {!isIn && <Select label="Project / Site" value={form.project_id} onChange={(value) => setForm({ ...form, project_id: value })} options={projects.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select project (optional)" />}
         <Input label={isIn ? 'GRN / Reference' : 'Issue reference'} value={form.reference} onChange={(value) => setForm({ ...form, reference: value })} />
       </div>
+      {selected && (
+        <div className="stock-ledger">
+          <div className="stock-ledger-head">
+            <b>{selected.code} — {selected.name}</b>
+            <span>Unit: {selected.unit}</span>
+          </div>
+          <div className="stock-ledger-grid">
+            <div><span>Total stock in</span><b className="total-in">{Number(selected.total_in ?? 0).toLocaleString()}</b></div>
+            <div><span>Total stock out</span><b className="total-out">{Number(selected.total_out ?? 0).toLocaleString()}</b></div>
+            <div><span>Current stock</span><b>{currentStock.toLocaleString()}</b></div>
+            <div><span>{isIn ? '+' : '−'} This {isIn ? 'stock in' : 'stock out'}</span><b>{quantity.toLocaleString()}</b></div>
+            <div><span>New balance</span><b className={newStock < 0 ? 'danger-text' : 'new-balance'}>{newStock.toLocaleString()}</b></div>
+          </div>
+          <p className="stock-ledger-note">
+            {currentStock.toLocaleString()} {isIn ? '+' : '−'} {quantity.toLocaleString()} = {newStock.toLocaleString()} {selected.unit}
+          </p>
+          {shortage && <p className="stock-warning">Only {currentStock.toLocaleString()} {selected.unit} in stock. Reduce the quantity before issuing.</p>}
+        </div>
+      )}
     </FormCard>
     <Transactions rows={transactions} type={type} />
   </>;

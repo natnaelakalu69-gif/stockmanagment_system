@@ -330,7 +330,11 @@ const stockSQL = `
   SELECT m.id,m.code,m.name,m.category,m.unit,m.min_stock,m.unit_cost,
     COALESCE(SUM(CASE WHEN t.type IN ('IN','RETURN','TRANSFER_IN') THEN t.quantity
       WHEN t.type IN ('OUT','TRANSFER_OUT') THEN -t.quantity
-      WHEN t.type='ADJUSTMENT' THEN t.quantity ELSE 0 END),0) stock
+      WHEN t.type='ADJUSTMENT' THEN t.quantity ELSE 0 END),0) stock,
+    COALESCE(SUM(CASE WHEN t.type IN ('IN','RETURN','TRANSFER_IN') THEN t.quantity
+      WHEN t.type='ADJUSTMENT' AND t.quantity>0 THEN t.quantity ELSE 0 END),0) total_in,
+    COALESCE(SUM(CASE WHEN t.type IN ('OUT','TRANSFER_OUT') THEN ABS(t.quantity)
+      WHEN t.type='ADJUSTMENT' AND t.quantity<0 THEN -t.quantity ELSE 0 END),0) total_out
   FROM materials m LEFT JOIN transactions t ON t.material_id=m.id
   WHERE m.active=1 GROUP BY m.id ORDER BY m.name`;
 
