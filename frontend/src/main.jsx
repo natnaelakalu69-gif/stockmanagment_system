@@ -207,7 +207,7 @@ function App() {
   if (!data) return <div className="loading">{serviceError || 'Loading dashboard…'} <button onClick={() => refreshData()}>Retry</button></div>;
 
   const nav = [
-    ['Dashboard', LayoutDashboard], ['Materials', Boxes], ['Categories', Settings],
+    ['Dashboard', LayoutDashboard], ['Materials', Boxes],
     ['Stock In', ArrowDownToLine], ['Stock Out', ArrowUpFromLine],
     ['Transfer', ArrowLeftRight], ['Adjustment', Settings], ['Stock Return', RefreshCw],
     ['Projects / Sites', MapPin], ['Warehouses', Building2], ['Suppliers', Truck],
