@@ -55,6 +55,76 @@
   font: inherit;
 }
 
+.combo-field {
+  position: relative;
+}
+
+.combo-control {
+  position: relative;
+  display: flex;
+}
+
+.combo-control input {
+  padding-right: 38px;
+}
+
+.combo-toggle {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  bottom: 1px;
+  width: 34px;
+  border: 0;
+  border-left: 1px solid #dce2e9;
+  border-radius: 0 6px 6px 0;
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.combo-toggle:hover {
+  background: #eef2f7;
+}
+
+.combo-options {
+  position: absolute;
+  z-index: 40;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 4px;
+  list-style: none;
+  background: #fff;
+  border: 1px solid #dce2e9;
+  border-radius: 8px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, .15);
+}
+
+.combo-options button {
+  display: block;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #17202a;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.combo-options button:hover,
+.combo-options button[aria-selected="true"] {
+  background: #edf3ff;
+  color: #1d4ed8;
+}
+
 .auth-brand {
   display: flex;
   align-items: center;

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BarChart3,
@@ -441,7 +441,7 @@ function Materials({ rows, allMaterials, search, setSearch, api: client, refresh
         <div className="form-grid">
           <Input label="Code" required value={form.code} onChange={(value) => setForm({ ...form, code: value })} />
           <Input label="Material name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
-          <Input label="Category" required listId="material-category-options" suggestions={categorySuggestions} placeholder="Type or choose a category" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
+          <ComboInput label="Category" required options={categorySuggestions} placeholder="Type or choose a category" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
           <Input label="Unit" required value={form.unit} onChange={(value) => setForm({ ...form, unit: value })} />
           <Input label="Minimum stock" type="number" min="0" value={form.min_stock} onChange={(value) => setForm({ ...form, min_stock: value })} />
           <Input label="Unit cost (ETB)" type="number" min="0" value={form.unit_cost} onChange={(value) => setForm({ ...form, unit_cost: value })} />
@@ -495,6 +495,45 @@ function Input({ label, value, onChange, type = 'text', required = false, min, p
 
 function Select({ label, value, onChange, options, required = false, emptyLabel }) {
   return <label className="field">{label}<select required={required} value={value ?? ''} onChange={(event) => onChange(event.target.value)}>{emptyLabel && <option value="">{emptyLabel}</option>}{options.map((option) => typeof option === 'string' ? <option key={option} value={option}>{option}</option> : <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>;
+}
+
+function ComboInput({ label, value, onChange, options, required = false, placeholder }) {
+  const [open, setOpen] = useState(false);
+  const wrapRef = useRef(null);
+  useEffect(() => {
+    function closeOnOutsideClick(event) {
+      if (wrapRef.current && !wrapRef.current.contains(event.target)) setOpen(false);
+    }
+    document.addEventListener('mousedown', closeOnOutsideClick);
+    return () => document.removeEventListener('mousedown', closeOnOutsideClick);
+  }, []);
+  return (
+    <label className="field combo-field" ref={wrapRef}>
+      {label}
+      <div className="combo-control">
+        <input
+          required={required}
+          autoComplete="off"
+          placeholder={placeholder}
+          value={value ?? ''}
+          onChange={(event) => { onChange(event.target.value); setOpen(true); }}
+          onFocus={() => setOpen(true)}
+        />
+        <button type="button" className="combo-toggle" aria-label="Show options" aria-expanded={open} onClick={() => setOpen((current) => !current)}>▾</button>
+        {open && options.length > 0 && (
+          <ul className="combo-options" role="listbox">
+            {options.map((option) => (
+              <li key={option}>
+                <button type="button" role="option" aria-selected={option === value} onMouseDown={(event) => event.preventDefault()} onClick={() => { onChange(option); setOpen(false); }}>
+                  {option}
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </label>
+  );
 }
 
 function StockMovement({ type, api: client, allMaterials, warehouses, projects, transactions, refresh }) {
