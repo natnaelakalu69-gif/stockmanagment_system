@@ -3,15 +3,22 @@ import { createRoot } from 'react-dom/client';
 import {
   AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BarChart3,
   Boxes, Building2, CalendarClock, CircleCheckBig, ClipboardList, FileText, Hammer,
-  HardHat, History, LayoutDashboard, LogOut, MapPin, Package, Plus, RefreshCw, Search,
-  Settings, Truck, Undo2, Users, Wrench,
+  HardHat, History, LayoutDashboard, LogOut, MapPin, Package, Plus, Printer, RefreshCw,
+  Search, Settings, Truck, Undo2, Users, Wrench,
 } from 'lucide-react';
 import './modules.css';
 import './style.css';
 import './responsive.css';
+import './print.css';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 const PAGE_SIZE = 8;
+const refreshOptions = [
+  { value: 0, label: 'Manual refresh' },
+  { value: 30, label: 'Auto · 30s' },
+  { value: 60, label: 'Auto · 1m' },
+  { value: 300, label: 'Auto · 5m' },
+];
 const roles = ['Admin', 'Storekeeper', 'Site Engineer', 'Procurement', 'Manager'];
 const roleAccess = {
   Dashboard: roles,
@@ -105,8 +112,19 @@ function App() {
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [search, setSearch] = useState('');
+  const [refreshMode, setRefreshMode] = useState(() => {
+    const saved = Number(localStorage.getItem('constructionInventoryRefreshMode'));
+    return refreshOptions.some((option) => option.value === saved) ? saved : 0;
+  });
+  const [refreshing, setRefreshing] = useState(false);
+  const [lastRefreshed, setLastRefreshed] = useState(null);
+  const [printDate, setPrintDate] = useState(() => new Date().toLocaleString());
+  const refreshInFlight = useRef(false);
 
   const refreshData = async (activeUser = user) => {
+    if (refreshInFlight.current) return;
+    refreshInFlight.current = true;
+    setRefreshing(true);
     try {
       const paths = [
         '/dashboard', '/materials', '/transactions', '/projects', '/warehouses',
@@ -135,6 +153,7 @@ function App() {
       if (['Admin', 'Manager'].includes(activeUser?.role)) setAuditLogs(await api('/audit'));
       else setAuditLogs([]);
       setServiceError('');
+      setLastRefreshed(new Date());
     } catch (error) {
       setServiceError(error.message);
       if (error.status === 401) {
@@ -142,6 +161,9 @@ function App() {
         setUser(null);
         setAuthState('login');
       }
+    } finally {
+      refreshInFlight.current = false;
+      setRefreshing(false);
     }
   };
 
@@ -187,6 +209,19 @@ function App() {
     if (authState === 'ready' && user && !roleAccess[page]?.includes(user.role)) setPage('Dashboard');
   }, [authState, page, user]);
 
+  useEffect(() => {
+    localStorage.setItem('constructionInventoryRefreshMode', String(refreshMode));
+    if (authState !== 'ready' || !user || !refreshMode) return undefined;
+    const timer = window.setInterval(() => refreshData(user), refreshMode * 1000);
+    return () => window.clearInterval(timer);
+  }, [authState, user, refreshMode]);
+
+  useEffect(() => {
+    const updatePrintDate = () => setPrintDate(new Date().toLocaleString());
+    window.addEventListener('beforeprint', updatePrintDate);
+    return () => window.removeEventListener('beforeprint', updatePrintDate);
+  }, []);
+
   async function acceptSession(session) {
     localStorage.setItem('constructionInventoryToken', session.token);
     localStorage.setItem('constructionInventoryUserRole', session.user.role);
@@ -208,6 +243,11 @@ function App() {
       setPage('Dashboard');
       setAuthState('login');
     }
+  }
+
+  function printPage() {
+    setPrintDate(new Date().toLocaleString());
+    window.requestAnimationFrame(() => window.print());
   }
 
   if (authState === 'loading') return <div className="loading">Loading inventory system…</div>;
@@ -237,6 +277,11 @@ function App() {
     equipment, equipmentAssignments, equipmentMaintenance, equipmentSummary,
     users, auditLogs, refresh: () => refreshData(user),
   };
+  const refreshStatus = refreshing
+    ? 'Refreshing…'
+    : lastRefreshed
+      ? `Updated ${lastRefreshed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : 'Not refreshed yet';
 
   return (
     <div className="app">
@@ -251,12 +296,24 @@ function App() {
         <div className="sidefoot">{user.username}<br /><b>{user.role}</b><button onClick={logout}><LogOut size={14} /> Sign out</button></div>
       </aside>
       <main>
+        <div className="print-only print-banner">
+          <div><b>Construction Stock</b><small>Material, tool, equipment &amp; warehouse control</small></div>
+          <div><b>{page}</b><small>{printDate} · {user.username} ({user.role})</small></div>
+        </div>
         <header>
           <div><h1>{page}</h1><p>Construction Building Material Stock Control and Management System</p></div>
           <div className="actions">
             <span className="user-chip">{user.username} · {user.role}</span>
-            <button className="icon" aria-label="Refresh data" onClick={() => refreshData(user)}><RefreshCw size={17} /></button>
-            <button className="icon" aria-label="Sign out" onClick={logout}><LogOut size={17} /></button>
+            <label className="refresh-mode" title="Refresh mode">
+              <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
+              <select aria-label="Refresh mode" value={refreshMode} onChange={(event) => setRefreshMode(Number(event.target.value))}>
+                {refreshOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+              </select>
+            </label>
+            <span className={`refresh-status ${refreshing ? 'active' : ''}`}>{refreshStatus}</span>
+            <button className="icon" aria-label="Refresh data" title="Refresh data" disabled={refreshing} onClick={() => refreshData(user)}><RefreshCw size={17} className={refreshing ? 'spin' : ''} /></button>
+            <button className="icon print-button" aria-label="Print current page" title="Print mode" onClick={printPage}><Printer size={17} /><span>Print</span></button>
+            <button className="icon" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut size={17} /></button>
           </div>
         </header>
         {serviceError && <div className="panel error-message" role="alert">{serviceError}</div>}

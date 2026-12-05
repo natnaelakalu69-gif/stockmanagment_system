@@ -11,6 +11,7 @@ A full-stack stock/material control system for construction projects.
 - Purchase orders and Goods Received Notes (including partial receipts)
 - Material requests, approvals, and warehouse issues
 - Transaction history, daily consumption, and period reports
+- Auto-refresh modes and print-friendly output for any page
 - Role-based access, user administration, and audit log
 - Neon PostgreSQL database, REST API, and responsive React frontend
 
