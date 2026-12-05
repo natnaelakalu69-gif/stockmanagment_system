@@ -57,6 +57,23 @@ async function api(path, options = {}) {
   return result;
 }
 
+// Fire a limited number of requests at once. Loading every dashboard endpoint
+// in parallel could exhaust the server's database pool and cause the first
+// requests to wait until the connection timeout elapsed.
+async function mapWithConcurrency(items, limit, mapper) {
+  const results = new Array(items.length);
+  let nextIndex = 0;
+  const workers = Array.from({ length: Math.min(limit, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const index = nextIndex;
+      nextIndex += 1;
+      results[index] = await mapper(items[index], index);
+    }
+  });
+  await Promise.all(workers);
+  return results;
+}
+
 function usePagination(rows) {
   const [page, setPage] = useState(1);
   const pageCount = Math.max(1, Math.ceil(rows.length / PAGE_SIZE));
@@ -120,7 +137,7 @@ function App() {
         '/suppliers', '/purchase-orders', '/grns', '/requests', '/transfers', '/reports/usage',
         '/categories', '/equipment', '/equipment/assignments', '/equipment/maintenance', '/equipment/summary',
       ];
-      const results = await Promise.all(paths.map((path) => api(path)));
+      const results = await mapWithConcurrency(paths, 4, (path) => api(path));
       setData(results[0]);
       setMaterials(results[1]);
       setTransactions(results[2]);

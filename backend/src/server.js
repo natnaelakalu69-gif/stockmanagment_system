@@ -7,9 +7,18 @@ const { Pool } = pg;
 const databaseUrl = process.env.DATABASE_URL || process.env.POSTGRES_URL || process.env.POSTGRES_PRISMA_URL || process.env.DATABASE_URL_UNPOOLED || '';
 const pool = new Pool({
   connectionString: databaseUrl.replace(/([?&])sslmode=require(?=&|$)/, '$1sslmode=verify-full'),
-  max: process.env.VERCEL ? 1 : 10,
-  idleTimeoutMillis: 5000,
-  connectionTimeoutMillis: 10000,
+  // A single connection per serverless instance caused requests to queue behind
+  // long-running work (and deadlock when code asked the pool for a second
+  // connection mid-transaction). Allow a few connections so concurrent API
+  // calls can proceed, but keep the count low enough for hosted Postgres limits.
+  max: process.env.VERCEL ? 4 : 10,
+  // Neon can take several seconds to establish a TLS connection after it has
+  // been idle. Keep idle connections around longer and detect dead sockets
+  // early so the first request after a pause reuses a healthy connection.
+  idleTimeoutMillis: 30000,
+  connectionTimeoutMillis: 20000,
+  keepAlive: true,
+  keepAliveInitialDelayMillis: 10000,
 });
 
 // Idle database connections can be dropped by the hosted Postgres provider.
@@ -835,7 +844,20 @@ app.get('/api/requests',async(req,res)=>{
   const requests=req.user.role==='Site Engineer'
     ? await query(`SELECT mr.*,p.name project_name,u.username requested_by_name FROM material_requests mr JOIN projects p ON p.id=mr.project_id JOIN users u ON u.id=mr.requested_by WHERE mr.requested_by=$1 ORDER BY mr.id DESC`,[req.user.id])
     : await query(`SELECT mr.*,p.name project_name,u.username requested_by_name FROM material_requests mr JOIN projects p ON p.id=mr.project_id JOIN users u ON u.id=mr.requested_by ORDER BY mr.id DESC`);
-  for(const request of requests) request.items=await query(`SELECT mri.*,m.code,m.name,m.unit FROM material_request_items mri JOIN materials m ON m.id=mri.material_id WHERE mri.request_id=$1`,[request.id]);
+  // Load every request's items in one round trip instead of one query per
+  // request. The old N+1 loop could hold a database connection for seconds on
+  // slow/hosted Postgres and starve other API calls.
+  if(requests.length){
+    const items=await query(`SELECT mri.*,m.code,m.name,m.unit FROM material_request_items mri
+      JOIN materials m ON m.id=mri.material_id
+      WHERE mri.request_id = ANY($1::int[]) ORDER BY mri.id`,[requests.map(request=>request.id)]);
+    const itemsByRequest=new Map();
+    for(const item of items){
+      if(!itemsByRequest.has(item.request_id)) itemsByRequest.set(item.request_id,[]);
+      itemsByRequest.get(item.request_id).push(item);
+    }
+    for(const request of requests) request.items=itemsByRequest.get(request.id)||[];
+  }
   res.json(requests);
 });
 app.post('/api/requests',allow(...roleGroups.requests),async(req,res)=>{
@@ -880,9 +902,13 @@ app.post('/api/requests/:id/issue',allow(...roleGroups.inventory),async(req,res)
     const totals=new Map();
     for(const item of items.rows) totals.set(item.material_id,(totals.get(item.material_id)||0)+Number(item.quantity));
     for(const [materialId,quantity] of totals){
-      const stock=await scalar(`SELECT COALESCE(SUM(CASE WHEN type IN ('IN','RETURN','TRANSFER_IN') THEN quantity
+      // Use the transaction client, not the shared pool. Requesting another pool
+      // connection while this transaction holds one deadlocks on serverless
+      // instances where the pool only has a single connection, which surfaced as
+      // "timeout exceeded when trying to connect" when issuing a request.
+      const stock=(await client.query(`SELECT COALESCE(SUM(CASE WHEN type IN ('IN','RETURN','TRANSFER_IN') THEN quantity
         WHEN type IN ('OUT','TRANSFER_OUT') THEN -quantity WHEN type='ADJUSTMENT' THEN quantity ELSE 0 END),0) stock
-        FROM transactions WHERE material_id=$1 AND warehouse_id=$2`,[materialId,warehouseId]);
+        FROM transactions WHERE material_id=$1 AND warehouse_id=$2`,[materialId,warehouseId])).rows[0];
       if(Number(stock.stock)<quantity) throw new Error(`Insufficient warehouse stock for material ${materialId}`);
     }
     for(const item of items.rows) await client.query(`INSERT INTO transactions(material_id,type,quantity,warehouse_id,project_id,reference,request_id,created_by)
