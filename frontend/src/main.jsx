@@ -738,7 +738,7 @@ function Materials({ rows, allMaterials, categories = [], search, setSearch, api
       </div>
       {canCreate && <FormCard title={editingId ? 'Edit Material' : 'Add Material'} submitLabel={editingId ? 'Save changes' : 'Create material'} onSubmit={async () => {
         await saveMaterial();
-      }}>
+      }} onClear={cancelEdit}>
         <div className="form-grid">
           <Input label="Code" required value={form.code} onChange={(value) => setForm({ ...form, code: value })} />
           <Input label="Material name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
@@ -917,6 +917,7 @@ function EquipmentScreen({ api: client, equipment = [], equipmentAssignments = [
         title={action.type === 'assign' ? `Assign ${action.item.code} — ${action.item.name}` : action.type === 'return' ? `Return ${action.item.code} — ${action.item.name}` : `Send ${action.item.code} — ${action.item.name} for maintenance`}
         submitLabel={action.type === 'assign' ? 'Assign equipment' : action.type === 'return' ? 'Record return' : 'Open maintenance record'}
         onSubmit={submitAction}
+        onClear={() => startAction(action.type, action.item)}
       >
         <div className="action-context">
           <b>{action.item.code} — {action.item.name}</b>
@@ -945,7 +946,7 @@ function EquipmentScreen({ api: client, equipment = [], equipmentAssignments = [
         <button type="button" className="cancel-button" onClick={() => setAction(null)}>Cancel</button>
       </FormCard>}
 
-      {canManage && <FormCard title={editingId ? 'Edit Tool / Equipment' : 'Register Tool / Equipment'} submitLabel={editingId ? 'Save changes' : 'Register equipment'} onSubmit={saveEquipment}>
+      {canManage && <FormCard title={editingId ? 'Edit Tool / Equipment' : 'Register Tool / Equipment'} submitLabel={editingId ? 'Save changes' : 'Register equipment'} onSubmit={saveEquipment} onClear={cancelEdit}>
         <div className="form-grid">
           <Input label="Asset code" required value={form.code} onChange={(value) => setForm({ ...form, code: value })} placeholder="e.g. EQ-003" />
           <Input label="Tool / equipment name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
@@ -1026,7 +1027,7 @@ function Transactions({ rows, type }) {
   </table></div>{controls}</div>;
 }
 
-function FormCard({ title, submitLabel = 'Save', onSubmit, children }) {
+function FormCard({ title, submitLabel = 'Save', onSubmit, onClear, children }) {
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   async function submit(event) {
@@ -1041,7 +1042,11 @@ function FormCard({ title, submitLabel = 'Save', onSubmit, children }) {
       setSaving(false);
     }
   }
-  return <form className="panel module-form" onSubmit={submit}><h2>{title}</h2>{children}{error && <div className="form-error" role="alert">{error}</div>}<button className="primary" disabled={saving}><Plus size={16} />{saving ? 'Saving…' : submitLabel}</button></form>;
+  function clear() {
+    setError('');
+    onClear?.();
+  }
+  return <form className="panel module-form" onSubmit={submit}><h2>{title}</h2>{children}{error && <div className="form-error" role="alert">{error}</div>}<div className="form-actions"><button className="primary" disabled={saving}><Plus size={16} />{saving ? 'Saving…' : submitLabel}</button>{onClear && <button type="button" className="cancel-button clear-button" disabled={saving} onClick={clear}>Clear</button>}</div></form>;
 }
 
 function Input({ label, value, onChange, type = 'text', required = false, min, placeholder, listId, suggestions }) {
@@ -1104,7 +1109,7 @@ function StockMovement({ type, api: client, allMaterials, warehouses, projects, 
     <FormCard title={isIn ? 'Receive Construction Materials' : 'Issue Materials'} submitLabel={isIn ? 'Record stock in' : 'Record stock out'} onSubmit={async () => {
       await client('/transactions', { method: 'POST', body: JSON.stringify({ ...form, type }) });
       await refresh();
-    }}>
+    }} onClear={() => setForm({ material_id: '', quantity: 1, unit_cost: 0, warehouse_id: '', project_id: '', reference: '', notes: '' })}>
       <div className="form-grid">
         <Select label="Material" required value={form.material_id} onChange={(value) => {
           const item = materials.find((row) => String(row.id) === value);
@@ -1150,7 +1155,7 @@ function TransferScreen({ api: client, allMaterials, warehouses, transfers, refr
         items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity) }],
       }) });
       await refresh();
-    }}>
+    }} onClear={() => setForm({ material_id: '', quantity: 1, source_warehouse_id: '', destination_warehouse_id: '' })}>
       <div className="form-grid">
         <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((item) => ({ value: item.id, label: `${item.code} — ${item.name}` }))} emptyLabel="Select material" />
         <Input label="Quantity" required type="number" min="0.01" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
@@ -1168,7 +1173,7 @@ function AdjustmentScreen({ api: client, allMaterials, warehouses, transactions,
     <FormCard title="Stock Adjustment" submitLabel="Record adjustment" onSubmit={async () => {
       await client('/adjustments', { method: 'POST', body: JSON.stringify(form) });
       await refresh();
-    }}>
+    }} onClear={() => setForm({ material_id: '', warehouse_id: '', direction: 'IN', quantity: 1, reason: '', reference: '' })}>
       <div className="form-grid">
         <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((item) => ({ value: item.id, label: `${item.code} — ${item.name}` }))} emptyLabel="Select material" />
         <Select label="Warehouse" required value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select warehouse" />
@@ -1188,7 +1193,7 @@ function ReturnScreen({ api: client, allMaterials, warehouses, projects, transac
     <FormCard title="Return Material to Stock" submitLabel="Record return" onSubmit={async () => {
       await client('/returns', { method: 'POST', body: JSON.stringify(form) });
       await refresh();
-    }}>
+    }} onClear={() => setForm({ material_id: '', warehouse_id: '', project_id: '', quantity: 1, reason: '', reference: '' })}>
       <div className="form-grid">
         <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((item) => ({ value: item.id, label: `${item.code} — ${item.name}` }))} emptyLabel="Select material" />
         <Select label="Return to warehouse" required value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select warehouse" />
@@ -1211,7 +1216,7 @@ function EntityScreen({ title, rows, endpoint, fields, allowCreate, api: client,
       await client(endpoint, { method: 'POST', body: JSON.stringify(form) });
       setForm({ name: '', location: '', status: 'Active' });
       await refresh();
-    }}>
+    }} onClear={() => setForm({ name: '', location: '', status: 'Active' })}>
       <div className="form-grid">
         <Input label="Name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
         <Input label="Location" value={form.location} onChange={(value) => setForm({ ...form, location: value })} />
@@ -1230,7 +1235,7 @@ function Suppliers({ api: client, suppliers, refresh, user }) {
       await client('/suppliers', { method: 'POST', body: JSON.stringify(form) });
       setForm({ name: '', phone: '', email: '' });
       await refresh();
-    }}><div className="form-grid">
+    }} onClear={() => setForm({ name: '', phone: '', email: '' })}><div className="form-grid">
       <Input label="Supplier name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
       <Input label="Phone" value={form.phone} onChange={(value) => setForm({ ...form, phone: value })} />
       <Input label="Email" type="email" value={form.email} onChange={(value) => setForm({ ...form, email: value })} />
@@ -1254,7 +1259,7 @@ function PurchaseOrders({ api: client, allMaterials, suppliers, purchaseOrders, 
         items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity), unit_cost: Number(form.unit_cost) }],
       }) });
       await refresh();
-    }}><div className="form-grid">
+    }} onClear={() => setForm({ supplier_id: '', material_id: '', quantity: 1, unit_cost: 0, expected_at: '', po_box: '', notes: '' })}><div className="form-grid">
       <Select label="Supplier" required value={form.supplier_id} onChange={(value) => setForm({ ...form, supplier_id: value })} options={suppliers.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select supplier" />
       <Select label="Material" required value={form.material_id} onChange={(value) => {
         const selected = allMaterials.find((item) => String(item.id) === value);
@@ -1280,7 +1285,7 @@ function GRNs({ api: client, purchaseOrders, warehouses, grns, refresh, user }) 
       const items = (order?.items || []).map((item) => ({ order_item_id: item.id, quantity: Number(quantities[item.id] || 0) })).filter((item) => item.quantity > 0);
       await client(`/purchase-orders/${form.purchase_order_id}/receive`, { method: 'POST', body: JSON.stringify({ warehouse_id: Number(form.warehouse_id), items, reference: form.reference }) });
       await refresh();
-    }}><div className="form-grid">
+    }} onClear={() => { setForm({ purchase_order_id: '', warehouse_id: '', reference: '' }); setQuantities({}); }}><div className="form-grid">
       <Select label="Purchase order" required value={form.purchase_order_id} onChange={(value) => { setForm({ ...form, purchase_order_id: value }); setQuantities({}); }} options={purchaseOrders.filter((row) => row.status !== 'CLOSED').map((row) => ({ value: row.id, label: `${row.number} · ${row.supplier_name} · ${row.status}` }))} emptyLabel="Select open PO" />
       <Select label="Receive into warehouse" required value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select warehouse" />
       <Input label="GRN / delivery reference" value={form.reference} onChange={(value) => setForm({ ...form, reference: value })} />
@@ -1312,7 +1317,7 @@ function MaterialRequests({ api: client, allMaterials, projects, warehouses, req
     {canRequest && <FormCard title="Create Material Request" submitLabel="Submit request" onSubmit={async () => {
       await client('/requests', { method: 'POST', body: JSON.stringify({ project_id: Number(form.project_id), notes: form.notes, items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity) }] }) });
       await refresh();
-    }}><div className="form-grid">
+    }} onClear={() => setForm({ project_id: '', material_id: '', quantity: 1, notes: '' })}><div className="form-grid">
       <Select label="Project / Site" required value={form.project_id} onChange={(value) => setForm({ ...form, project_id: value })} options={projects.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select project" />
       <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((row) => ({ value: row.id, label: `${row.code} — ${row.name}` }))} emptyLabel="Select material" />
       <Input label="Quantity" required min="0.01" type="number" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
@@ -1379,7 +1384,7 @@ function UserManagement({ api: client, users, refresh }) {
       await client('/users', { method: 'POST', body: JSON.stringify(form) });
       setForm({ username: '', password: '', role: 'Storekeeper' });
       await refresh();
-    }}><div className="form-grid">
+    }} onClear={() => setForm({ username: '', password: '', role: 'Storekeeper' })}><div className="form-grid">
       <Input label="Username" required value={form.username} onChange={(value) => setForm({ ...form, username: value })} />
       <Input label="Temporary password (3+ characters)" required type="password" value={form.password} onChange={(value) => setForm({ ...form, password: value })} />
       <Select label="Role" value={form.role} onChange={(value) => setForm({ ...form, role: value })} options={roles} />

@@ -147,8 +147,15 @@
   margin-bottom: 18px;
 }
 
-.module-form > .primary {
+.form-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   margin-top: 4px;
+}
+
+.form-actions .clear-button {
+  padding: 10px 15px;
 }
 
 .form-error,
