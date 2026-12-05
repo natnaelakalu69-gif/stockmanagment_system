@@ -2,8 +2,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import {
   AlertTriangle, ArrowDownToLine, ArrowLeftRight, ArrowUpFromLine, BarChart3,
-  Boxes, Building2, ClipboardList, FileText, History, LayoutDashboard, LogOut,
-  MapPin, Package, Plus, RefreshCw, Search, Settings, Truck, Users,
+  Boxes, Building2, CalendarClock, CircleCheckBig, ClipboardList, FileText, Hammer,
+  HardHat, History, LayoutDashboard, LogOut, MapPin, Package, Plus, RefreshCw, Search,
+  Settings, Truck, Undo2, Users, Wrench,
 } from 'lucide-react';
 import './modules.css';
 import './style.css';
@@ -15,6 +16,7 @@ const roles = ['Admin', 'Storekeeper', 'Site Engineer', 'Procurement', 'Manager'
 const roleAccess = {
   Dashboard: roles,
   Materials: roles,
+  'Tools & Equipment': roles,
   Categories: ['Admin', 'Storekeeper', 'Procurement'],
   'Stock In': ['Admin', 'Storekeeper'],
   'Stock Out': ['Admin', 'Storekeeper'],
@@ -86,6 +88,10 @@ function App() {
   const [serviceError, setServiceError] = useState('');
   const [data, setData] = useState(null);
   const [materials, setMaterials] = useState([]);
+  const [equipment, setEquipment] = useState([]);
+  const [equipmentAssignments, setEquipmentAssignments] = useState([]);
+  const [equipmentMaintenance, setEquipmentMaintenance] = useState([]);
+  const [equipmentSummary, setEquipmentSummary] = useState(null);
   const [categories, setCategories] = useState([]);
   const [transactions, setTransactions] = useState([]);
   const [projects, setProjects] = useState([]);
@@ -105,7 +111,7 @@ function App() {
       const paths = [
         '/dashboard', '/materials', '/transactions', '/projects', '/warehouses',
         '/suppliers', '/purchase-orders', '/grns', '/requests', '/transfers', '/reports/usage',
-        '/categories',
+        '/categories', '/equipment', '/equipment/assignments', '/equipment/maintenance', '/equipment/summary',
       ];
       const results = await Promise.all(paths.map((path) => api(path)));
       setData(results[0]);
@@ -120,6 +126,10 @@ function App() {
       setTransfers(results[9]);
       setUsage(results[10]);
       setCategories(results[11]);
+      setEquipment(results[12]);
+      setEquipmentAssignments(results[13]);
+      setEquipmentMaintenance(results[14]);
+      setEquipmentSummary(results[15]);
       if (activeUser?.role === 'Admin') setUsers(await api('/users'));
       else setUsers([]);
       if (['Admin', 'Manager'].includes(activeUser?.role)) setAuditLogs(await api('/audit'));
@@ -207,7 +217,7 @@ function App() {
   if (!data) return <div className="loading">{serviceError || 'Loading dashboard…'} <button onClick={() => refreshData()}>Retry</button></div>;
 
   const nav = [
-    ['Dashboard', LayoutDashboard], ['Materials', Boxes],
+    ['Dashboard', LayoutDashboard], ['Materials', Boxes], ['Tools & Equipment', Wrench],
     ['Stock In', ArrowDownToLine], ['Stock Out', ArrowUpFromLine],
     ['Transfer', ArrowLeftRight], ['Adjustment', Settings], ['Stock Return', RefreshCw],
     ['Projects / Sites', MapPin], ['Warehouses', Building2], ['Suppliers', Truck],
@@ -224,6 +234,7 @@ function App() {
   const pageProps = {
     api, user, data, materials: filteredMaterials, allMaterials: materials, categories, transactions,
     projects, warehouses, suppliers, purchaseOrders, grns, requests, transfers, usage,
+    equipment, equipmentAssignments, equipmentMaintenance, equipmentSummary,
     users, auditLogs, refresh: () => refreshData(user),
   };
 
@@ -312,8 +323,9 @@ function AuthPage({ mode, error: serviceError, onSuccess, onRetry }) {
 function PageContent({ page, props, setPage, search, setSearch }) {
   const { data, user } = props;
   switch (page) {
-    case 'Dashboard': return <Dashboard data={data} transactions={props.transactions} transfers={props.transfers} usage={props.usage} setPage={setPage} />;
+    case 'Dashboard': return <Dashboard data={data} transactions={props.transactions} transfers={props.transfers} usage={props.usage} equipment={props.equipment} equipmentAssignments={props.equipmentAssignments} equipmentMaintenance={props.equipmentMaintenance} setPage={setPage} />;
     case 'Materials': return <Materials rows={props.materials} allMaterials={props.allMaterials} search={search} setSearch={setSearch} {...props} />;
+    case 'Tools & Equipment': return <EquipmentScreen {...props} />;
     case 'Categories': return <Categories api={props.api} categories={props.categories} refresh={props.refresh} />;
     case 'Stock In': return <StockMovement type="IN" {...props} />;
     case 'Stock Out': return <StockMovement type="OUT" {...props} />;
@@ -337,7 +349,7 @@ function PageContent({ page, props, setPage, search, setSearch }) {
   }
 }
 
-function Dashboard({ data, transactions = [], transfers = [], usage = [], setPage }) {
+function Dashboard({ data, transactions = [], transfers = [], usage = [], equipment = [], equipmentMaintenance = [], setPage }) {
   const [activityType, setActivityType] = useState('ALL');
   const materials = data.materials || [];
   const money = (value) => `ETB ${Math.round(value).toLocaleString()}`;
@@ -370,6 +382,16 @@ function Dashboard({ data, transactions = [], transfers = [], usage = [], setPag
   const inStock = materials.filter((material) => Number(material.stock) > Number(material.min_stock)).length;
   const lowStock = materials.length - inStock;
   const health = materials.length ? Math.round((inStock / materials.length) * 100) : 0;
+  const equipmentTotal = data.equipmentTotal ?? equipment.length;
+  const equipmentAvailable = data.equipmentAvailable ?? equipment.filter((item) => item.status === 'AVAILABLE').length;
+  const equipmentAssigned = data.equipmentAssigned ?? equipment.filter((item) => item.status === 'ASSIGNED').length;
+  const equipmentInMaintenance = data.equipmentMaintenance ?? equipment.filter((item) => item.status === 'MAINTENANCE').length;
+  const equipmentOverdue = data.equipmentOverdue ?? equipment.filter((item) => Number(item.overdue)).length;
+  const openMaintenance = equipmentMaintenance.filter((item) => item.status === 'OPEN').length;
+  const equipmentWatch = equipment
+    .filter((item) => Number(item.overdue) || item.status === 'ASSIGNED' || item.status === 'MAINTENANCE')
+    .sort((a, b) => Number(b.overdue) - Number(a.overdue) || String(a.name).localeCompare(String(b.name)))
+    .slice(0, 6);
   const activity = [
     ...transactions.filter((row) => row.type === 'IN' || row.type === 'OUT').map((row) => ({
       id: `transaction-${row.id}`,
@@ -400,6 +422,44 @@ function Dashboard({ data, transactions = [], transfers = [], usage = [], setPag
         <Card title="Stock Value" value={`ETB ${Math.round(data.stockValue).toLocaleString()}`} icon={<Package />} />
         <Card title="Transactions" value={data.totalTransactions} icon={<RefreshCw />} />
         <Card title="Low Stock" value={data.lowStock} danger icon={<AlertTriangle />} />
+      </section>
+
+      <section className="cards">
+        <Card title="Tools & Equipment" value={equipmentTotal} icon={<Wrench />} />
+        <Card title="Available Units" value={equipmentAvailable} icon={<Hammer />} />
+        <Card title="Assigned Out" value={equipmentAssigned} icon={<HardHat />} />
+        <Card title="In Maintenance" value={equipmentInMaintenance} icon={<Settings />} />
+        <Card title="Overdue Returns" value={equipmentOverdue} danger icon={<CalendarClock />} />
+      </section>
+
+      <section className="analytics-grid">
+        <div className="panel">
+          <div className="pt"><h2>Tools & Equipment Watchlist</h2><button onClick={() => setPage('Tools & Equipment')}>Open register</button></div>
+          {equipmentWatch.length ? (
+            <div className="watch-list">
+              {equipmentWatch.map((item) => (
+                <div className="watch-row" key={item.id}>
+                  <div><b>{item.code} — {item.name}</b><small>{item.project_name || item.warehouse_name || 'No location set'}{item.assigned_to ? ` · ${item.assigned_to}` : ''}</small></div>
+                  <span className={`badge ${Number(item.overdue) ? 'bad' : item.status === 'MAINTENANCE' ? 'warn' : 'ok'}`}>
+                    {Number(item.overdue) ? 'Overdue return' : item.status === 'MAINTENANCE' ? 'Maintenance' : 'Assigned'}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : <p className="empty-note">Every tool and equipment item is available in the warehouse.</p>}
+          {openMaintenance > 0 && <p className="watch-note">{openMaintenance} open maintenance {openMaintenance === 1 ? 'record' : 'records'} across the equipment register.</p>}
+        </div>
+        <div className="panel">
+          <h2>Equipment Availability</h2>
+          <div className="health-total">{equipmentTotal ? Math.round((equipmentAvailable / equipmentTotal) * 100) : 0}%<small>of tools and equipment are available for issue</small></div>
+          <div className="health-bar"><div className="health-fill" style={{ width: `${equipmentTotal ? (equipmentAvailable / equipmentTotal) * 100 : 0}%` }} /></div>
+          <div className="health-stats">
+            <span><b>{equipmentAvailable}</b> Available</span>
+            <span><b>{equipmentAssigned}</b> Assigned</span>
+            <span><b className={equipmentOverdue ? 'danger-text' : ''}>{equipmentOverdue}</b> Overdue</span>
+          </div>
+          <button className="health-link" onClick={() => setPage('Tools & Equipment')}>Monitor equipment</button>
+        </div>
       </section>
 
       <section className="analytics-grid">
@@ -647,6 +707,260 @@ function Materials({ rows, allMaterials, categories = [], search, setSearch, api
         {editingId && <button type="button" className="cancel-button" onClick={cancelEdit}>Cancel edit</button>}
       </FormCard>}
       {!filteredRows.length && <div className="panel">{allMaterials.length ? (selectedMaterialId ? 'The selected material does not match your search.' : 'No materials match your search.') : 'No materials have been added.'}</div>}
+    </>
+  );
+}
+
+function EquipmentScreen({ api: client, equipment = [], equipmentAssignments = [], equipmentMaintenance = [], equipmentSummary, projects = [], warehouses = [], user, refresh }) {
+  const emptyForm = { code: '', name: '', category: 'Power Tools', serial_number: '', warehouse_id: '', purchase_date: '', purchase_cost: 0, notes: '' };
+  const [form, setForm] = useState(emptyForm);
+  const [editingId, setEditingId] = useState(null);
+  const [search, setSearch] = useState('');
+  const [statusFilter, setStatusFilter] = useState('');
+  const [action, setAction] = useState(null);
+  const [actionForm, setActionForm] = useState({});
+  const [actionError, setActionError] = useState('');
+  const canManage = ['Admin', 'Storekeeper'].includes(user.role);
+  const canAssign = ['Admin', 'Storekeeper', 'Site Engineer'].includes(user.role);
+  const showActions = canManage || canAssign;
+  const categories = [...new Set([
+    'Heavy Equipment', 'Power Tools', 'Hand Tools', 'Survey Equipment',
+    'Safety Equipment', 'Vehicles', 'Other',
+    ...equipment.map((item) => item.category),
+  ].filter(Boolean))].sort((a, b) => a.localeCompare(b));
+  const statusLabels = { AVAILABLE: 'Available', ASSIGNED: 'Assigned', MAINTENANCE: 'Maintenance', RETIRED: 'Retired' };
+  const rows = equipment.filter((item) => {
+    const matchesStatus = !statusFilter || item.status === statusFilter;
+    const haystack = `${item.code} ${item.name} ${item.category} ${item.serial_number || ''} ${item.assigned_to || ''} ${item.project_name || ''} ${item.warehouse_name || ''}`.toLowerCase();
+    return matchesStatus && haystack.includes(search.toLowerCase());
+  });
+  const { pageRows, controls } = usePagination(rows);
+  const assignmentPage = usePagination(equipmentAssignments);
+  const maintenancePage = usePagination(equipmentMaintenance);
+  const summary = equipmentSummary || {
+    total: equipment.length,
+    value: equipment.reduce((sum, item) => sum + Number(item.purchase_cost), 0),
+    overdue: equipment.filter((item) => Number(item.overdue)).length,
+    available: equipment.filter((item) => item.status === 'AVAILABLE').length,
+    assigned: equipment.filter((item) => item.status === 'ASSIGNED').length,
+    maintenance: equipment.filter((item) => item.status === 'MAINTENANCE').length,
+    byWarehouse: [],
+  };
+
+  function startEdit(item) {
+    setEditingId(item.id);
+    setForm({
+      code: item.code,
+      name: item.name,
+      category: item.category,
+      serial_number: item.serial_number || '',
+      warehouse_id: item.warehouse_id || '',
+      purchase_date: item.purchase_date || '',
+      purchase_cost: item.purchase_cost ?? 0,
+      notes: item.notes || '',
+    });
+    setActionError('');
+  }
+
+  function cancelEdit() {
+    setEditingId(null);
+    setForm(emptyForm);
+    setActionError('');
+  }
+
+  async function saveEquipment() {
+    await client(editingId ? `/equipment/${editingId}` : '/equipment', {
+      method: editingId ? 'PATCH' : 'POST',
+      body: JSON.stringify({ ...form, warehouse_id: form.warehouse_id || null }),
+    });
+    cancelEdit();
+    await refresh();
+  }
+
+  async function deleteEquipment(item) {
+    if (!window.confirm(`Archive ${item.name}? Its assignment and maintenance history will be kept.`)) return;
+    setActionError('');
+    try {
+      await client(`/equipment/${item.id}`, { method: 'DELETE' });
+      if (editingId === item.id) cancelEdit();
+      await refresh();
+    } catch (error) {
+      setActionError(error.message);
+    }
+  }
+
+  function startAction(type, item) {
+    setAction({ type, item });
+    setActionError('');
+    setActionForm(type === 'assign'
+      ? { assigned_to: '', project_id: '', expected_return: '', condition_out: 'Good', notes: '' }
+      : type === 'return'
+        ? { condition_in: 'Good', notes: '' }
+        : { type: 'SERVICE', description: '', vendor: '', cost: 0, started_at: new Date().toISOString().slice(0, 10) });
+  }
+
+  async function submitAction() {
+    const item = action.item;
+    if (action.type === 'assign') {
+      await client(`/equipment/${item.id}/assign`, { method: 'POST', body: JSON.stringify(actionForm) });
+    } else if (action.type === 'return') {
+      await client(`/equipment/${item.id}/return`, { method: 'POST', body: JSON.stringify(actionForm) });
+    } else {
+      await client(`/equipment/${item.id}/maintenance`, { method: 'POST', body: JSON.stringify(actionForm) });
+    }
+    setAction(null);
+    await refresh();
+  }
+
+  async function completeMaintenance(record) {
+    if (!window.confirm(`Mark maintenance for ${record.code} — ${record.name} as completed?`)) return;
+    setActionError('');
+    try {
+      await client(`/equipment/maintenance/${record.id}/complete`, { method: 'POST', body: JSON.stringify({}) });
+      await refresh();
+    } catch (error) {
+      setActionError(error.message);
+    }
+  }
+
+  return (
+    <>
+      <section className="cards">
+        <Card title="Registered Units" value={summary.total} icon={<Wrench />} />
+        <Card title="Available" value={summary.available} icon={<Hammer />} />
+        <Card title="Assigned Out" value={summary.assigned} icon={<HardHat />} />
+        <Card title="In Maintenance" value={summary.maintenance} icon={<Settings />} />
+        <Card title="Overdue Returns" value={summary.overdue} danger icon={<CalendarClock />} />
+        <Card title="Equipment Value" value={`ETB ${Math.round(summary.value).toLocaleString()}`} icon={<Package />} />
+      </section>
+
+      <div className="panel">
+        <div className="toolbar">
+          <div className="search"><Search size={16} /><input placeholder="Search equipment, code, category, holder…" value={search} onChange={(event) => setSearch(event.target.value)} /></div>
+          <Select label="Status" value={statusFilter} onChange={setStatusFilter} emptyLabel="All statuses"
+            options={Object.entries(statusLabels).map(([value, label]) => ({ value, label }))} />
+          <span className="list-count">{rows.length} of {equipment.length} items</span>
+        </div>
+        {actionError && <div className="form-error" role="alert">{actionError}</div>}
+        <div className="tablewrap"><table>
+          <thead><tr><th>Code</th><th>Tool / Equipment</th><th>Category</th><th>Warehouse / Site</th><th>Status</th><th>Assigned To</th><th>Expected Return</th><th>Value (ETB)</th>{showActions && <th>Actions</th>}</tr></thead>
+          <tbody>{pageRows.map((item) => {
+            const overdue = Number(item.overdue);
+            return <tr key={item.id}>
+              <td><b>{item.code}</b>{item.serial_number && <small className="cell-note">SN {item.serial_number}</small>}</td>
+              <td>{item.name}</td>
+              <td>{item.category}</td>
+              <td>{item.project_name || item.warehouse_name || '—'}{item.project_name && item.warehouse_name && <small className="cell-note">from {item.warehouse_name}</small>}</td>
+              <td><span className={`badge ${overdue ? 'bad' : item.status === 'AVAILABLE' ? 'ok' : 'warn'}`}>{overdue ? 'Overdue' : statusLabels[item.status] || item.status}</span></td>
+              <td>{item.assigned_to || '—'}</td>
+              <td className={overdue ? 'danger-text' : ''}>{item.expected_return || '—'}{item.open_maintenance ? <small className="cell-note">{item.open_maintenance} open service</small> : ''}</td>
+              <td>ETB {Number(item.purchase_cost).toLocaleString()}</td>
+              {showActions && <td className="row-actions">
+                {canAssign && item.status === 'AVAILABLE' && <button type="button" onClick={() => startAction('assign', item)}>Assign</button>}
+                {canAssign && item.status === 'ASSIGNED' && <button type="button" onClick={() => startAction('return', item)}>Return</button>}
+                {canManage && item.status === 'AVAILABLE' && <button type="button" onClick={() => startAction('maintenance', item)}>Service</button>}
+                {canManage && <button type="button" onClick={() => startEdit(item)}>Edit</button>}
+                {canManage && <button type="button" className="delete-button" onClick={() => deleteEquipment(item)}>Archive</button>}
+              </td>}
+            </tr>;
+          })}</tbody>
+        </table>
+        {!rows.length && <p className="empty-state">{equipment.length ? 'No equipment matches your search or status filter.' : 'No tools or equipment have been registered yet.'}</p>}
+        </div>
+        {controls}
+      </div>
+
+      {action && <FormCard
+        title={action.type === 'assign' ? `Assign ${action.item.code} — ${action.item.name}` : action.type === 'return' ? `Return ${action.item.code} — ${action.item.name}` : `Send ${action.item.code} — ${action.item.name} for maintenance`}
+        submitLabel={action.type === 'assign' ? 'Assign equipment' : action.type === 'return' ? 'Record return' : 'Open maintenance record'}
+        onSubmit={submitAction}
+      >
+        <div className="action-context">
+          <b>{action.item.code} — {action.item.name}</b>
+          <span>{action.item.category} · {action.item.warehouse_name || 'No warehouse'} {action.item.status === 'ASSIGNED' ? `· with ${action.item.assigned_to}` : ''}</span>
+        </div>
+        <div className="form-grid">
+          {action.type === 'assign' && <>
+            <Input label="Assign to (person or crew)" required value={actionForm.assigned_to} onChange={(value) => setActionForm({ ...actionForm, assigned_to: value })} />
+            <Select label="Project / site" value={actionForm.project_id} onChange={(value) => setActionForm({ ...actionForm, project_id: value })} options={projects.map((project) => ({ value: project.id, label: project.name }))} emptyLabel="Select project / site" />
+            <Input label="Expected return date" type="date" value={actionForm.expected_return} onChange={(value) => setActionForm({ ...actionForm, expected_return: value })} />
+            <Input label="Condition when issued" value={actionForm.condition_out} onChange={(value) => setActionForm({ ...actionForm, condition_out: value })} />
+            <Input label="Notes" value={actionForm.notes} onChange={(value) => setActionForm({ ...actionForm, notes: value })} />
+          </>}
+          {action.type === 'return' && <>
+            <Input label="Condition when returned" value={actionForm.condition_in} onChange={(value) => setActionForm({ ...actionForm, condition_in: value })} />
+            <Input label="Return notes" value={actionForm.notes} onChange={(value) => setActionForm({ ...actionForm, notes: value })} />
+          </>}
+          {action.type === 'maintenance' && <>
+            <Select label="Maintenance type" value={actionForm.type} onChange={(value) => setActionForm({ ...actionForm, type: value })} options={['SERVICE', 'REPAIR', 'INSPECTION']} />
+            <Input label="Description of work" required value={actionForm.description} onChange={(value) => setActionForm({ ...actionForm, description: value })} />
+            <Input label="Vendor / workshop" value={actionForm.vendor} onChange={(value) => setActionForm({ ...actionForm, vendor: value })} />
+            <Input label="Estimated cost (ETB)" type="number" min="0" value={actionForm.cost} onChange={(value) => setActionForm({ ...actionForm, cost: value })} />
+            <Input label="Start date" type="date" value={actionForm.started_at} onChange={(value) => setActionForm({ ...actionForm, started_at: value })} />
+          </>}
+        </div>
+        <button type="button" className="cancel-button" onClick={() => setAction(null)}>Cancel</button>
+      </FormCard>}
+
+      {canManage && <FormCard title={editingId ? 'Edit Tool / Equipment' : 'Register Tool / Equipment'} submitLabel={editingId ? 'Save changes' : 'Register equipment'} onSubmit={saveEquipment}>
+        <div className="form-grid">
+          <Input label="Asset code" required value={form.code} onChange={(value) => setForm({ ...form, code: value })} placeholder="e.g. EQ-003" />
+          <Input label="Tool / equipment name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
+          <ComboInput label="Category" required options={categories} placeholder="Type or choose a category" value={form.category} onChange={(value) => setForm({ ...form, category: value })} />
+          <Input label="Serial number" value={form.serial_number} onChange={(value) => setForm({ ...form, serial_number: value })} />
+          <Select label="Home warehouse" value={form.warehouse_id} onChange={(value) => setForm({ ...form, warehouse_id: value })} options={warehouses.map((warehouse) => ({ value: warehouse.id, label: warehouse.name }))} emptyLabel="Unassigned / store" />
+          <Input label="Purchase date" type="date" value={form.purchase_date} onChange={(value) => setForm({ ...form, purchase_date: value })} />
+          <Input label="Purchase cost (ETB)" type="number" min="0" value={form.purchase_cost} onChange={(value) => setForm({ ...form, purchase_cost: value })} />
+          <Input label="Notes" value={form.notes} onChange={(value) => setForm({ ...form, notes: value })} />
+        </div>
+        {editingId && <button type="button" className="cancel-button" onClick={cancelEdit}>Cancel edit</button>}
+      </FormCard>}
+
+      <div className="panel">
+        <h2>Warehouse Equipment Stock</h2>
+        <SimpleTable rows={summary.byWarehouse || []} columns={['warehouse', 'total', 'available', 'assigned', 'maintenance', 'value']}
+          labels={['Warehouse', 'Total Units', 'Available', 'Assigned', 'Maintenance', 'Value (ETB)']} />
+      </div>
+
+      <div className="panel">
+        <h2>Assignment & Return History</h2>
+        <div className="tablewrap"><table>
+          <thead><tr><th>Equipment</th><th>Assigned To</th><th>Project / Site</th><th>Assigned</th><th>Expected Return</th><th>Returned</th><th>Status</th></tr></thead>
+          <tbody>{assignmentPage.pageRows.map((row) => <tr key={row.id}>
+            <td><b>{row.code}</b> — {row.name}</td>
+            <td>{row.assigned_to}</td>
+            <td>{row.project_name || '—'}</td>
+            <td>{row.assigned_at}</td>
+            <td className={Number(row.overdue) ? 'danger-text' : ''}>{row.expected_return || '—'}</td>
+            <td>{row.returned_at || '—'}</td>
+            <td><span className={`badge ${row.returned_at ? 'ok' : Number(row.overdue) ? 'bad' : 'warn'}`}>{row.returned_at ? 'Returned' : Number(row.overdue) ? 'Overdue' : 'On site'}</span></td>
+          </tr>)}</tbody>
+        </table>
+        {!equipmentAssignments.length && <p className="empty-state">No equipment assignments yet.</p>}
+        </div>
+        {assignmentPage.controls}
+      </div>
+
+      <div className="panel">
+        <h2>Maintenance & Servicing</h2>
+        <div className="tablewrap"><table>
+          <thead><tr><th>Equipment</th><th>Type</th><th>Work</th><th>Vendor</th><th>Cost (ETB)</th><th>Started</th><th>Completed</th><th>Status</th>{canManage && <th>Action</th>}</tr></thead>
+          <tbody>{maintenancePage.pageRows.map((row) => <tr key={row.id}>
+            <td><b>{row.code}</b> — {row.name}</td>
+            <td>{row.type}</td>
+            <td>{row.description}</td>
+            <td>{row.vendor || '—'}</td>
+            <td>ETB {Number(row.cost).toLocaleString()}</td>
+            <td>{row.started_at || '—'}</td>
+            <td>{row.completed_at || '—'}</td>
+            <td><span className={`badge ${row.status === 'COMPLETED' ? 'ok' : 'warn'}`}>{row.status === 'COMPLETED' ? 'Completed' : 'Open'}</span></td>
+            {canManage && <td>{row.status === 'OPEN' && <button type="button" onClick={() => completeMaintenance(row)}><CircleCheckBig size={14} /> Complete</button>}</td>}
+          </tr>)}</tbody>
+        </table>
+        {!equipmentMaintenance.length && <p className="empty-state">No maintenance records yet.</p>}
+        </div>
+        {maintenancePage.controls}
+      </div>
     </>
   );
 }

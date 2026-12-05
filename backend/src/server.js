@@ -40,6 +40,8 @@ const roleGroups = {
   procurement: ['Admin', 'Procurement'],
   requests: ['Admin', 'Site Engineer'],
   approvals: ['Admin', 'Manager'],
+  equipment: ['Admin', 'Storekeeper'],
+  equipmentAssign: ['Admin', 'Storekeeper', 'Site Engineer'],
 };
 
 async function query(text, params = []) {
@@ -124,6 +126,33 @@ async function initializeDatabase() {
       grn_id INTEGER, transfer_id INTEGER, request_id INTEGER, created_by INTEGER,
       created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+    CREATE TABLE IF NOT EXISTS equipment (
+      id SERIAL PRIMARY KEY, code TEXT NOT NULL UNIQUE, name TEXT NOT NULL,
+      category TEXT NOT NULL DEFAULT 'Equipment', serial_number TEXT NOT NULL DEFAULT '',
+      warehouse_id INTEGER REFERENCES warehouses(id), status TEXT NOT NULL DEFAULT 'AVAILABLE',
+      purchase_date TEXT NOT NULL DEFAULT '', purchase_cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+      notes TEXT NOT NULL DEFAULT '', active INTEGER NOT NULL DEFAULT 1,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE TABLE IF NOT EXISTS equipment_assignments (
+      id SERIAL PRIMARY KEY, equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+      project_id INTEGER REFERENCES projects(id), assigned_to TEXT NOT NULL, assigned_by INTEGER,
+      assigned_at TIMESTAMPTZ NOT NULL DEFAULT NOW(), expected_return TEXT NOT NULL DEFAULT '',
+      returned_at TIMESTAMPTZ, condition_out TEXT NOT NULL DEFAULT '',
+      condition_in TEXT NOT NULL DEFAULT '', notes TEXT NOT NULL DEFAULT ''
+    );
+    CREATE TABLE IF NOT EXISTS equipment_maintenance (
+      id SERIAL PRIMARY KEY, equipment_id INTEGER NOT NULL REFERENCES equipment(id) ON DELETE CASCADE,
+      type TEXT NOT NULL DEFAULT 'SERVICE', description TEXT NOT NULL DEFAULT '',
+      vendor TEXT NOT NULL DEFAULT '', cost DOUBLE PRECISION NOT NULL DEFAULT 0,
+      started_at TEXT NOT NULL DEFAULT '', completed_at TEXT NOT NULL DEFAULT '',
+      status TEXT NOT NULL DEFAULT 'OPEN', created_by INTEGER,
+      created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+    );
+    CREATE INDEX IF NOT EXISTS equipment_assignments_open_idx
+      ON equipment_assignments(equipment_id) WHERE returned_at IS NULL;
+    CREATE INDEX IF NOT EXISTS equipment_maintenance_open_idx
+      ON equipment_maintenance(equipment_id) WHERE status='OPEN';
   `);
 
   const client = await pool.connect();
@@ -154,6 +183,22 @@ async function initializeDatabase() {
     if (!categoryCount) {
       await client.query(`INSERT INTO material_categories(name) VALUES
         ('Cement'),('Steel/Rebar'),('Sand'),('Aggregate'),('Blocks'),('Bricks'),('Electrical/Plumbing'),('Other')`);
+    }
+    const equipmentCount = Number((await client.query('SELECT COUNT(*) count FROM equipment')).rows[0].count);
+    if (!equipmentCount) {
+      await client.query(`INSERT INTO equipment(code,name,category,serial_number,warehouse_id,status,purchase_date,purchase_cost,notes) VALUES
+        ('EQ-001','Concrete Mixer 400L','Heavy Equipment','CMX-400-2291',1,'AVAILABLE','2023-04-12',185000,'Diesel site mixer'),
+        ('EQ-002','Plate Compactor','Heavy Equipment','PC-77120',1,'AVAILABLE','2023-07-08',96000,''),
+        ('PT-001','Rotary Hammer Drill','Power Tools','RH-88231',1,'ASSIGNED','2024-01-20',28500,''),
+        ('SV-001','Total Station','Survey Equipment','TS-2024-441',2,'MAINTENANCE','2022-09-05',410000,'Annual calibration'),
+        ('HT-001','Tool Kit — Site Crew','Hand Tools','TK-5510',2,'AVAILABLE','2024-03-11',14500,'Complete hand tool set')`);
+      await client.query(`INSERT INTO equipment_assignments(equipment_id,project_id,assigned_to,expected_return,condition_out,notes)
+        SELECT e.id,(SELECT id FROM projects WHERE name='Building A' LIMIT 1),'Dawit Bekele',
+          to_char(CURRENT_DATE + 7,'YYYY-MM-DD'),'Good','Drilling works on Building A'
+        FROM equipment e WHERE e.code='PT-001'`);
+      await client.query(`INSERT INTO equipment_maintenance(equipment_id,type,description,vendor,started_at,status)
+        SELECT e.id,'SERVICE','Annual calibration','Geo Instruments Ltd',to_char(CURRENT_DATE - 2,'YYYY-MM-DD'),'OPEN'
+        FROM equipment e WHERE e.code='SV-001'`);
     }
     await client.query('COMMIT');
   } catch (error) {
@@ -224,6 +269,14 @@ function positive(value) {
   const number = Number(value);
   return Number.isFinite(number) && number > 0 ? number : null;
 }
+function isoDate(value) {
+  if (value === undefined || value === null) return null;
+  const text = String(value).trim();
+  if (!text) return null;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(text)) return null;
+  const date = new Date(`${text}T00:00:00Z`);
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== text ? null : text;
+}
 async function requireAuth(req, res, next) {
   try {
     const token = req.get('authorization')?.replace(/^Bearer\s+/i, '');
@@ -257,6 +310,9 @@ async function getStock(materialId, warehouseId = null) {
 }
 async function activeMaterialExists(id) {
   return !!await scalar('SELECT id FROM materials WHERE id=$1 AND active=1', [id]);
+}
+async function activeEquipmentExists(id) {
+  return !!await scalar('SELECT id FROM equipment WHERE id=$1 AND active=1', [id]);
 }
 async function transactionExists(id, table, column) {
   if (!['warehouses','projects','suppliers','purchase_orders'].includes(table)) return false;
@@ -344,7 +400,26 @@ app.get('/api/dashboard', async (req, res) => {
   const count = await scalar('SELECT COUNT(*) count FROM transactions');
   const stockValue = rows.reduce((sum, row) => sum + Number(row.stock) * Number(row.unit_cost), 0);
   const lowStock = rows.filter((row) => Number(row.stock) <= Number(row.min_stock)).length;
-  res.json({ totalMaterials: rows.length, totalTransactions: Number(count.count), stockValue, lowStock, materials: rows });
+  const equipmentRows = await query("SELECT status,purchase_cost FROM equipment WHERE active=1");
+  const equipmentOverdueRow = await scalar(`SELECT COUNT(*) count FROM equipment_assignments a
+    JOIN equipment e ON e.id=a.equipment_id
+    WHERE e.active=1 AND a.returned_at IS NULL AND a.expected_return<>''
+      AND a.expected_return < to_char(CURRENT_DATE,'YYYY-MM-DD')`);
+  const equipmentCount = (status) => equipmentRows.filter((row) => row.status === status).length;
+  res.json({
+    totalMaterials: rows.length,
+    totalTransactions: Number(count.count),
+    stockValue,
+    lowStock,
+    materials: rows,
+    equipmentTotal: equipmentRows.length,
+    equipmentAvailable: equipmentCount('AVAILABLE'),
+    equipmentAssigned: equipmentCount('ASSIGNED'),
+    equipmentMaintenance: equipmentCount('MAINTENANCE'),
+    equipmentRetired: equipmentCount('RETIRED'),
+    equipmentOverdue: Number(equipmentOverdueRow.count),
+    equipmentValue: equipmentRows.reduce((sum, row) => sum + Number(row.purchase_cost), 0),
+  });
 });
 app.get('/api/materials', async (req, res) => res.json(await query(stockSQL)));
 app.post('/api/materials', allow(...roleGroups.materials), async (req, res) => {
@@ -471,6 +546,202 @@ app.post('/api/returns', allow(...roleGroups.inventory), async (req, res) => {
     [material_id,quantity,warehouse_id||null,project_id||null,reference||'',reason.trim(),req.user.id]);
   await audit(req.user,'RETURN','transaction',result.id,reason.trim());
   res.status(201).json({ id: result.id });
+});
+
+const equipmentSQL = `
+  SELECT e.*,w.name warehouse_name,
+    a.id assignment_id,a.assigned_to,a.assigned_at,a.expected_return,
+    p.id current_project_id,p.name project_name,
+    COALESCE(m.open_maintenance,0) open_maintenance,
+    CASE WHEN a.id IS NOT NULL AND a.expected_return<>''
+      AND a.expected_return < to_char(CURRENT_DATE,'YYYY-MM-DD') THEN 1 ELSE 0 END overdue
+  FROM equipment e
+  LEFT JOIN warehouses w ON w.id=e.warehouse_id
+  LEFT JOIN LATERAL (SELECT ea.* FROM equipment_assignments ea
+    WHERE ea.equipment_id=e.id AND ea.returned_at IS NULL ORDER BY ea.id DESC LIMIT 1) a ON TRUE
+  LEFT JOIN projects p ON p.id=a.project_id
+  LEFT JOIN LATERAL (SELECT COUNT(*)::int open_maintenance FROM equipment_maintenance em
+    WHERE em.equipment_id=e.id AND em.status='OPEN') m ON TRUE
+  WHERE e.active=1 ORDER BY e.name`;
+
+app.get('/api/equipment', async (req, res) => res.json(await query(equipmentSQL)));
+app.get('/api/equipment/assignments', async (req, res) => res.json(await query(`
+  SELECT a.*,e.code,e.name,p.name project_name,u.username assigned_by_name,
+    CASE WHEN a.returned_at IS NULL AND a.expected_return<>''
+      AND a.expected_return < to_char(CURRENT_DATE,'YYYY-MM-DD') THEN 1 ELSE 0 END overdue
+  FROM equipment_assignments a JOIN equipment e ON e.id=a.equipment_id
+  LEFT JOIN projects p ON p.id=a.project_id LEFT JOIN users u ON u.id=a.assigned_by
+  ORDER BY a.id DESC`)));
+app.get('/api/equipment/maintenance', async (req, res) => res.json(await query(`
+  SELECT m.*,e.code,e.name,u.username created_by_name
+  FROM equipment_maintenance m JOIN equipment e ON e.id=m.equipment_id
+  LEFT JOIN users u ON u.id=m.created_by ORDER BY m.id DESC`)));
+app.get('/api/equipment/summary', async (req, res) => {
+  const rows = await query(equipmentSQL);
+  const summary = { total: rows.length, value: rows.reduce((sum, row) => sum + Number(row.purchase_cost), 0), overdue: rows.filter((row) => Number(row.overdue)).length };
+  for (const status of ['AVAILABLE', 'ASSIGNED', 'MAINTENANCE', 'RETIRED']) {
+    summary[status.toLowerCase()] = rows.filter((row) => row.status === status).length;
+  }
+  summary.byWarehouse = await query(`SELECT COALESCE(w.name,'Unassigned') warehouse,COUNT(*) total,
+    SUM(CASE WHEN e.status='AVAILABLE' THEN 1 ELSE 0 END) available,
+    SUM(CASE WHEN e.status='ASSIGNED' THEN 1 ELSE 0 END) assigned,
+    SUM(CASE WHEN e.status='MAINTENANCE' THEN 1 ELSE 0 END) maintenance,
+    COALESCE(SUM(e.purchase_cost),0) value
+    FROM equipment e LEFT JOIN warehouses w ON w.id=e.warehouse_id
+    WHERE e.active=1 GROUP BY w.name ORDER BY w.name`);
+  res.json(summary);
+});
+app.post('/api/equipment', allow(...roleGroups.equipment), async (req, res) => {
+  const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const category = typeof req.body.category === 'string' ? req.body.category.trim() : '';
+  const serialNumber = String(req.body.serial_number || '').trim();
+  const cost = Number(req.body.purchase_cost ?? 0);
+  const warehouseId = req.body.warehouse_id ? Number(req.body.warehouse_id) : null;
+  const purchaseDate = isoDate(req.body.purchase_date);
+  if (!code || !name || !category) return res.status(400).json({ error: 'Code, name, and category are required' });
+  if (!Number.isFinite(cost) || cost < 0) return res.status(400).json({ error: 'Purchase cost must be a non-negative number' });
+  if (req.body.purchase_date && !purchaseDate) return res.status(400).json({ error: 'Purchase date must be a valid date' });
+  if (warehouseId && !await transactionExists(warehouseId, 'warehouses', 'id')) return res.status(400).json({ error: 'Warehouse not found' });
+  try {
+    const result = await scalar(`INSERT INTO equipment(code,name,category,serial_number,warehouse_id,purchase_date,purchase_cost,notes)
+      VALUES ($1,$2,$3,$4,$5,$6,$7,$8) RETURNING id`,
+      [code, name, category, serialNumber, warehouseId, purchaseDate || '', cost, String(req.body.notes || '').trim()]);
+    await audit(req.user, 'CREATE', 'equipment', result.id, code);
+    res.status(201).json({ id: result.id });
+  } catch (error) {
+    res.status(409).json({ error: error.code === '23505' ? 'An equipment item with this code already exists' : error.message });
+  }
+});
+app.patch('/api/equipment/:id', allow(...roleGroups.equipment), async (req, res) => {
+  const id = Number(req.params.id);
+  const current = await scalar('SELECT * FROM equipment WHERE id=$1 AND active=1', [id]);
+  if (!current) return res.status(404).json({ error: 'Equipment item not found' });
+  const code = typeof req.body.code === 'string' ? req.body.code.trim() : '';
+  const name = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+  const category = typeof req.body.category === 'string' ? req.body.category.trim() : '';
+  const cost = Number(req.body.purchase_cost ?? 0);
+  const warehouseId = req.body.warehouse_id ? Number(req.body.warehouse_id) : null;
+  const purchaseDate = isoDate(req.body.purchase_date);
+  if (!code || !name || !category) return res.status(400).json({ error: 'Code, name, and category are required' });
+  if (!Number.isFinite(cost) || cost < 0) return res.status(400).json({ error: 'Purchase cost must be a non-negative number' });
+  if (req.body.purchase_date && !purchaseDate) return res.status(400).json({ error: 'Purchase date must be a valid date' });
+  if (warehouseId && !await transactionExists(warehouseId, 'warehouses', 'id')) return res.status(400).json({ error: 'Warehouse not found' });
+  try {
+    await pool.query(`UPDATE equipment SET code=$1,name=$2,category=$3,serial_number=$4,warehouse_id=$5,
+      purchase_date=$6,purchase_cost=$7,notes=$8 WHERE id=$9`,
+      [code, name, category, String(req.body.serial_number || '').trim(), warehouseId, purchaseDate || '', cost, String(req.body.notes || '').trim(), id]);
+    await audit(req.user, 'UPDATE', 'equipment', id, code);
+    res.json({ ok: true });
+  } catch (error) {
+    res.status(409).json({ error: error.code === '23505' ? 'An equipment item with this code already exists' : error.message });
+  }
+});
+app.delete('/api/equipment/:id', allow(...roleGroups.equipment), async (req, res) => {
+  const id = Number(req.params.id);
+  const current = await scalar('SELECT * FROM equipment WHERE id=$1 AND active=1', [id]);
+  if (!current) return res.status(404).json({ error: 'Equipment item not found' });
+  if (current.status === 'ASSIGNED') return res.status(409).json({ error: 'Return the equipment before archiving it' });
+  const openMaintenance = await scalar("SELECT 1 FROM equipment_maintenance WHERE equipment_id=$1 AND status='OPEN'", [id]);
+  if (openMaintenance) return res.status(409).json({ error: 'Complete the open maintenance record before archiving this equipment' });
+  await pool.query('UPDATE equipment SET active=0 WHERE id=$1', [id]);
+  await audit(req.user, 'ARCHIVE', 'equipment', id, current.code);
+  res.json({ ok: true });
+});
+app.post('/api/equipment/:id/assign', allow(...roleGroups.equipmentAssign), async (req, res) => {
+  const id = Number(req.params.id);
+  const assignedTo = typeof req.body.assigned_to === 'string' ? req.body.assigned_to.trim() : '';
+  const projectId = req.body.project_id ? Number(req.body.project_id) : null;
+  const expectedReturn = isoDate(req.body.expected_return);
+  if (!assignedTo) return res.status(400).json({ error: 'Enter who will receive the equipment' });
+  if (req.body.expected_return && !expectedReturn) return res.status(400).json({ error: 'Expected return must be a valid date' });
+  if (projectId && !await transactionExists(projectId, 'projects', 'id')) return res.status(400).json({ error: 'Project / site not found' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = (await client.query('SELECT * FROM equipment WHERE id=$1 AND active=1 FOR UPDATE', [id])).rows[0];
+    if (!current) throw Object.assign(new Error('Equipment item not found'), { status: 404 });
+    if (current.status !== 'AVAILABLE') throw Object.assign(new Error(`Only available equipment can be assigned (this item is ${current.status.toLowerCase()})`), { status: 409 });
+    const assignment = await client.query(`INSERT INTO equipment_assignments(equipment_id,project_id,assigned_to,assigned_by,expected_return,condition_out,notes)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [id, projectId, assignedTo, req.user.id, expectedReturn || '', String(req.body.condition_out || '').trim(), String(req.body.notes || '').trim()]);
+    await client.query("UPDATE equipment SET status='ASSIGNED' WHERE id=$1", [id]);
+    await client.query('COMMIT');
+    await audit(req.user, 'ASSIGN', 'equipment', id, `${assignedTo}${projectId ? ` at project ${projectId}` : ''}`);
+    res.status(201).json({ id: assignment.rows[0].id });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    res.status(error.status || 400).json({ error: error.message });
+  } finally { client.release(); }
+});
+app.post('/api/equipment/:id/return', allow(...roleGroups.equipmentAssign), async (req, res) => {
+  const id = Number(req.params.id);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = (await client.query('SELECT * FROM equipment WHERE id=$1 AND active=1 FOR UPDATE', [id])).rows[0];
+    if (!current) throw Object.assign(new Error('Equipment item not found'), { status: 404 });
+    const assignment = (await client.query('SELECT * FROM equipment_assignments WHERE equipment_id=$1 AND returned_at IS NULL ORDER BY id DESC LIMIT 1 FOR UPDATE', [id])).rows[0];
+    if (!assignment) throw Object.assign(new Error('This equipment is not currently assigned'), { status: 409 });
+    const returnNotes = String(req.body.notes || '').trim();
+    await client.query(`UPDATE equipment_assignments SET returned_at=NOW(),condition_in=$1,
+      notes=CASE WHEN $2='' THEN notes ELSE CONCAT_WS(' | ',NULLIF(notes,''),$2) END WHERE id=$3`,
+      [String(req.body.condition_in || '').trim(), returnNotes, assignment.id]);
+    await client.query("UPDATE equipment SET status='AVAILABLE' WHERE id=$1", [id]);
+    await client.query('COMMIT');
+    await audit(req.user, 'RETURN', 'equipment', id, req.body.condition_in || 'Returned to store');
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    res.status(error.status || 400).json({ error: error.message });
+  } finally { client.release(); }
+});
+app.post('/api/equipment/:id/maintenance', allow(...roleGroups.equipment), async (req, res) => {
+  const id = Number(req.params.id);
+  const type = String(req.body.type || 'SERVICE').trim().toUpperCase();
+  const description = typeof req.body.description === 'string' ? req.body.description.trim() : '';
+  const cost = Number(req.body.cost ?? 0);
+  const startedAt = isoDate(req.body.started_at);
+  if (!['SERVICE', 'REPAIR', 'INSPECTION'].includes(type)) return res.status(400).json({ error: 'Maintenance type must be service, repair, or inspection' });
+  if (!description) return res.status(400).json({ error: 'Describe the maintenance work' });
+  if (!Number.isFinite(cost) || cost < 0) return res.status(400).json({ error: 'Maintenance cost must be a non-negative number' });
+  if (req.body.started_at && !startedAt) return res.status(400).json({ error: 'Start date must be a valid date' });
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const current = (await client.query('SELECT * FROM equipment WHERE id=$1 AND active=1 FOR UPDATE', [id])).rows[0];
+    if (!current) throw Object.assign(new Error('Equipment item not found'), { status: 404 });
+    if (current.status !== 'AVAILABLE') throw Object.assign(new Error(`Only available equipment can be sent for maintenance (this item is ${current.status.toLowerCase()})`), { status: 409 });
+    const record = await client.query(`INSERT INTO equipment_maintenance(equipment_id,type,description,vendor,cost,started_at,created_by)
+      VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING id`,
+      [id, type, description, String(req.body.vendor || '').trim(), cost, startedAt || new Date().toISOString().slice(0, 10), req.user.id]);
+    await client.query("UPDATE equipment SET status='MAINTENANCE' WHERE id=$1", [id]);
+    await client.query('COMMIT');
+    await audit(req.user, 'MAINTENANCE', 'equipment', id, `${type}: ${description}`);
+    res.status(201).json({ id: record.rows[0].id });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    res.status(error.status || 400).json({ error: error.message });
+  } finally { client.release(); }
+});
+app.post('/api/equipment/maintenance/:id/complete', allow(...roleGroups.equipment), async (req, res) => {
+  const id = Number(req.params.id);
+  const completedAt = isoDate(req.body.completed_at) || new Date().toISOString().slice(0, 10);
+  const client = await pool.connect();
+  try {
+    await client.query('BEGIN');
+    const record = (await client.query("SELECT * FROM equipment_maintenance WHERE id=$1 AND status='OPEN' FOR UPDATE", [id])).rows[0];
+    if (!record) throw Object.assign(new Error('Open maintenance record not found'), { status: 404 });
+    await client.query("UPDATE equipment_maintenance SET status='COMPLETED',completed_at=$1 WHERE id=$2", [completedAt, id]);
+    const remaining = await client.query("SELECT COUNT(*) count FROM equipment_maintenance WHERE equipment_id=$1 AND status='OPEN'", [record.equipment_id]);
+    await client.query(`UPDATE equipment SET status=$1 WHERE id=$2`, [Number(remaining.rows[0].count) ? 'MAINTENANCE' : 'AVAILABLE', record.equipment_id]);
+    await client.query('COMMIT');
+    await audit(req.user, 'COMPLETE', 'equipment_maintenance', id, `Equipment ${record.equipment_id} maintenance completed`);
+    res.json({ ok: true });
+  } catch (error) {
+    await client.query('ROLLBACK');
+    res.status(error.status || 400).json({ error: error.message });
+  } finally { client.release(); }
 });
 
 app.get('/api/transfers', async (req,res) => res.json(await query(`SELECT st.*,s.name source_name,d.name destination_name,u.username created_by_name,

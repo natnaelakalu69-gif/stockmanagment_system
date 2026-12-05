@@ -638,3 +638,85 @@
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
+
+.badge.warn {
+  background: #fff7e6;
+  color: #a15c07;
+}
+
+.watch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.watch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 0;
+  border-bottom: 1px solid #edf0f3;
+}
+
+.watch-row:last-child {
+  border-bottom: 0;
+}
+
+.watch-row small {
+  display: block;
+  margin-top: 4px;
+  color: #718096;
+  font-size: 12px;
+}
+
+.watch-note {
+  margin: 14px 0 0;
+  padding-top: 12px;
+  border-top: 1px solid #edf0f3;
+  color: #a15c07;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.cell-note {
+  display: block;
+  margin-top: 3px;
+  color: #718096;
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.action-context {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  border: 1px solid #dce6f2;
+  border-radius: 10px;
+  background: #f7fafd;
+}
+
+.action-context span {
+  color: #718096;
+  font-size: 12px;
+}
+
+.tablewrap button svg {
+  vertical-align: -2px;
+  margin-right: 4px;
+}
+
+.danger-text {
+  color: #b42318;
+  font-weight: 650;
+}
+
+@media (max-width: 760px) {
+  .watch-row {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 8px;
+  }
+}

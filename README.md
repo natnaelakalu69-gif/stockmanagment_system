@@ -5,6 +5,7 @@ A full-stack stock/material control system for construction projects.
 ## Features
 - Dashboard, current stock valuation, and automatic low-stock alerts
 - Material catalogue with search, editing, safe archiving, and pagination
+- Tools & equipment register with assignment, return, maintenance, and overdue monitoring
 - Stock receiving/issues, warehouse transfers, adjustments, and returns
 - Project/site and supplier management
 - Purchase orders and Goods Received Notes (including partial receipts)
