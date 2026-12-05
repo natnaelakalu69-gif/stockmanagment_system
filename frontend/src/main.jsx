@@ -15,9 +15,9 @@ const API = import.meta.env.VITE_API_URL || '/api';
 const PAGE_SIZE = 8;
 const refreshOptions = [
   { value: 0, label: 'Manual refresh' },
-  { value: 30, label: 'Auto · 30s' },
-  { value: 60, label: 'Auto · 1m' },
-  { value: 300, label: 'Auto · 5m' },
+  { value: 60, label: 'Auto · 1 min' },
+  { value: 300, label: 'Auto · 5 min' },
+  { value: 900, label: 'Auto · 15 min' },
 ];
 const roles = ['Admin', 'Storekeeper', 'Site Engineer', 'Procurement', 'Manager'];
 const roleAccess = {
