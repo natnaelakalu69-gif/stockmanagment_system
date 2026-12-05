@@ -13,12 +13,6 @@ import './print.css';
 
 const API = import.meta.env.VITE_API_URL || '/api';
 const PAGE_SIZE = 8;
-const refreshOptions = [
-  { value: 0, label: 'Manual refresh' },
-  { value: 60, label: 'Auto · 1 min' },
-  { value: 300, label: 'Auto · 5 min' },
-  { value: 900, label: 'Auto · 15 min' },
-];
 const roles = ['Admin', 'Storekeeper', 'Site Engineer', 'Procurement', 'Manager'];
 const roleAccess = {
   Dashboard: roles,
@@ -112,12 +106,7 @@ function App() {
   const [users, setUsers] = useState([]);
   const [auditLogs, setAuditLogs] = useState([]);
   const [search, setSearch] = useState('');
-  const [refreshMode, setRefreshMode] = useState(() => {
-    const saved = Number(localStorage.getItem('constructionInventoryRefreshMode'));
-    return refreshOptions.some((option) => option.value === saved) ? saved : 0;
-  });
   const [refreshing, setRefreshing] = useState(false);
-  const [lastRefreshed, setLastRefreshed] = useState(null);
   const [printDate, setPrintDate] = useState(() => new Date().toLocaleString());
   const refreshInFlight = useRef(false);
 
@@ -153,7 +142,6 @@ function App() {
       if (['Admin', 'Manager'].includes(activeUser?.role)) setAuditLogs(await api('/audit'));
       else setAuditLogs([]);
       setServiceError('');
-      setLastRefreshed(new Date());
     } catch (error) {
       setServiceError(error.message);
       if (error.status === 401) {
@@ -208,13 +196,6 @@ function App() {
   useEffect(() => {
     if (authState === 'ready' && user && !roleAccess[page]?.includes(user.role)) setPage('Dashboard');
   }, [authState, page, user]);
-
-  useEffect(() => {
-    localStorage.setItem('constructionInventoryRefreshMode', String(refreshMode));
-    if (authState !== 'ready' || !user || !refreshMode) return undefined;
-    const timer = window.setInterval(() => refreshData(user), refreshMode * 1000);
-    return () => window.clearInterval(timer);
-  }, [authState, user, refreshMode]);
 
   useEffect(() => {
     const updatePrintDate = () => setPrintDate(new Date().toLocaleString());
@@ -277,11 +258,6 @@ function App() {
     equipment, equipmentAssignments, equipmentMaintenance, equipmentSummary,
     users, auditLogs, refresh: () => refreshData(user),
   };
-  const refreshStatus = refreshing
-    ? 'Refreshing…'
-    : lastRefreshed
-      ? `Updated ${lastRefreshed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-      : 'Not refreshed yet';
 
   return (
     <div className="app">
@@ -304,14 +280,7 @@ function App() {
           <div><h1>{page}</h1><p>Construction Building Material Stock Control and Management System</p></div>
           <div className="actions">
             <span className="user-chip">{user.username} · {user.role}</span>
-            <label className="refresh-mode" title="Refresh mode">
-              <RefreshCw size={15} className={refreshing ? 'spin' : ''} />
-              <select aria-label="Refresh mode" value={refreshMode} onChange={(event) => setRefreshMode(Number(event.target.value))}>
-                {refreshOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
-              </select>
-            </label>
-            <span className={`refresh-status ${refreshing ? 'active' : ''}`}>{refreshStatus}</span>
-            <button className="icon" aria-label="Refresh data" title="Refresh data" disabled={refreshing} onClick={() => refreshData(user)}><RefreshCw size={17} className={refreshing ? 'spin' : ''} /></button>
+            <button className="icon refresh-button" aria-label="Refresh data" title="Refresh data" disabled={refreshing} onClick={() => refreshData(user)}><RefreshCw size={17} className={refreshing ? 'spin' : ''} /><span>{refreshing ? 'Refreshing…' : 'Refresh'}</span></button>
             <button className="icon print-button" aria-label="Print current page" title="Print mode" onClick={printPage}><Printer size={17} /><span>Print</span></button>
             <button className="icon" aria-label="Sign out" title="Sign out" onClick={logout}><LogOut size={17} /></button>
           </div>

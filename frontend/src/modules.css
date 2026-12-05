@@ -721,42 +721,7 @@
   }
 }
 
-.refresh-mode {
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  height: 40px;
-  padding: 0 8px;
-  border: 1px solid #dce2e9;
-  border-radius: 8px;
-  background: #fff;
-  color: #2563eb;
-}
-
-.refresh-mode select {
-  max-width: 96px;
-  padding: 0;
-  border: 0;
-  outline: 0;
-  background: transparent;
-  color: #354052;
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.refresh-status {
-  align-self: center;
-  color: #718096;
-  font-size: 11px;
-  white-space: nowrap;
-}
-
-.refresh-status.active {
-  color: #2563eb;
-}
-
+.refresh-button,
 .print-button {
   display: inline-flex;
   align-items: center;
@@ -781,13 +746,8 @@
   }
 }
 
-@media (max-width: 1100px) {
-  .refresh-status {
-    display: none;
-  }
-}
-
 @media (max-width: 760px) {
+  .refresh-button span,
   .print-button span {
     display: none;
   }
