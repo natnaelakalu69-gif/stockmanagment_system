@@ -877,6 +877,42 @@ app.post('/api/requests',allow(...roleGroups.requests),async(req,res)=>{
     res.status(201).json({id:request.rows[0].id,number});
   }catch(error){await client.query('ROLLBACK');res.status(400).json({error:error.message});}finally{client.release();}
 });
+app.patch('/api/requests/:id',allow(...roleGroups.requests),async(req,res)=>{
+  const id=Number(req.params.id),{project_id,notes,items}=req.body;
+  if(!await transactionExists(project_id,'projects','id')||!Array.isArray(items)||!items.length) return res.status(400).json({error:'Choose a project/site and add requested materials'});
+  const prepared=items.map(item=>({materialId:Number(item.material_id),quantity:positive(item.quantity)}));
+  if(prepared.some(item=>!item.materialId||!item.quantity)) return res.status(400).json({error:'Request quantities must be positive'});
+  for(const item of prepared) if(!await activeMaterialExists(item.materialId)) return res.status(400).json({error:'One or more requested materials do not exist or are inactive'});
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const current=(await client.query('SELECT * FROM material_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
+    if(!current) throw Object.assign(new Error('Material request not found'),{status:404});
+    if(req.user.role!=='Admin'&&current.requested_by!==req.user.id) throw Object.assign(new Error('You can only edit your own requests'),{status:403});
+    if(current.status!=='PENDING') throw Object.assign(new Error('Only pending requests can be edited'),{status:409});
+    await client.query('UPDATE material_requests SET project_id=$1,notes=$2 WHERE id=$3',[project_id,notes||'',id]);
+    await client.query('DELETE FROM material_request_items WHERE request_id=$1',[id]);
+    for(const item of prepared) await client.query('INSERT INTO material_request_items(request_id,material_id,quantity) VALUES ($1,$2,$3)',[id,item.materialId,item.quantity]);
+    await client.query('COMMIT');
+    await audit(req.user,'UPDATE','material_request',id,current.number);
+    res.json({ok:true});
+  }catch(error){await client.query('ROLLBACK');res.status(error.status||400).json({error:error.message});}finally{client.release();}
+});
+app.delete('/api/requests/:id',allow(...roleGroups.requests),async(req,res)=>{
+  const id=Number(req.params.id);
+  const client=await pool.connect();
+  try{
+    await client.query('BEGIN');
+    const current=(await client.query('SELECT * FROM material_requests WHERE id=$1 FOR UPDATE',[id])).rows[0];
+    if(!current) throw Object.assign(new Error('Material request not found'),{status:404});
+    if(req.user.role!=='Admin'&&current.requested_by!==req.user.id) throw Object.assign(new Error('You can only delete your own requests'),{status:403});
+    if(!['PENDING','REJECTED'].includes(current.status)) throw Object.assign(new Error('Only pending or rejected requests can be deleted'),{status:409});
+    await client.query('DELETE FROM material_requests WHERE id=$1',[id]);
+    await client.query('COMMIT');
+    await audit(req.user,'DELETE','material_request',id,current.number);
+    res.json({ok:true});
+  }catch(error){await client.query('ROLLBACK');res.status(error.status||400).json({error:error.message});}finally{client.release();}
+});
 app.post('/api/requests/:id/approve',allow(...roleGroups.approvals),async(req,res)=>{
   const id=Number(req.params.id);
   const result=await pool.query("UPDATE material_requests SET status='APPROVED' WHERE id=$1 AND status='PENDING'",[id]);

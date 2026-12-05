@@ -205,6 +205,10 @@
   gap: 7px;
 }
 
+.record-actions .delete-button {
+  color: #b42318;
+}
+
 .record-actions select,
 .record-row select {
   width: auto;

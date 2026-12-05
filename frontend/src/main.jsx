@@ -1296,28 +1296,71 @@ function GRNs({ api: client, purchaseOrders, warehouses, grns, refresh, user }) 
 }
 
 function MaterialRequests({ api: client, allMaterials, projects, warehouses, requests, refresh, user }) {
-  const [form, setForm] = useState({ project_id: '', material_id: '', quantity: 1, notes: '' });
+  const emptyForm = { project_id: '', material_id: '', quantity: 1, notes: '' };
+  const [form, setForm] = useState(emptyForm);
+  const [editingId, setEditingId] = useState(null);
   const [issueWarehouse, setIssueWarehouse] = useState('');
   const canRequest = ['Admin', 'Site Engineer'].includes(user.role);
   const canApprove = ['Admin', 'Manager'].includes(user.role);
   const canIssue = ['Admin', 'Storekeeper'].includes(user.role);
   const { pageRows, controls } = usePagination(requests);
+
+  function startEdit(request) {
+    if (request.items.length !== 1) {
+      window.alert('This request has multiple materials. Only single-material requests can be edited here.');
+      return;
+    }
+    setEditingId(request.id);
+    setForm({
+      project_id: String(request.project_id),
+      material_id: String(request.items[0].material_id),
+      quantity: request.items[0].quantity,
+      notes: request.notes || '',
+    });
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetForm() {
+    setEditingId(null);
+    setForm(emptyForm);
+  }
+
+  async function saveRequest() {
+    await client(editingId ? `/requests/${editingId}` : '/requests', {
+      method: editingId ? 'PATCH' : 'POST',
+      body: JSON.stringify({ project_id: Number(form.project_id), notes: form.notes, items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity) }] }),
+    });
+    resetForm();
+    await refresh();
+  }
+
+  async function remove(request) {
+    if (!window.confirm(`Delete request ${request.number}? This cannot be undone.`)) return;
+    try {
+      await client(`/requests/${request.id}`, { method: 'DELETE' });
+      if (editingId === request.id) resetForm();
+      await refresh();
+    } catch (error) { window.alert(error.message); }
+  }
+
   return <>
     <div className="panel"><h2>Material Requests</h2>
-      {pageRows.map((request) => <div className="record-row" key={request.id}>
-        <div><b>{request.number}</b><small>{request.project_name} · Requested by {request.requested_by_name} · {request.items.map((item) => `${item.code} ${item.quantity} ${item.unit}`).join(', ')}</small><small>{request.notes}</small></div>
-        <div className="record-actions"><span className={`badge ${request.status === 'ISSUED' ? 'ok' : 'bad'}`}>{request.status}</span>
-          {canApprove && request.status === 'PENDING' && <><button onClick={() => act(`/requests/${request.id}/approve`)}>Approve</button><button onClick={() => act(`/requests/${request.id}/reject`)}>Reject</button></>}
-          {canIssue && request.status === 'APPROVED' && <><select aria-label="Issue from warehouse" value={issueWarehouse} onChange={(event) => setIssueWarehouse(event.target.value)}><option value="">Warehouse</option>{warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select><button disabled={!issueWarehouse} onClick={() => issue(request.id)}>Issue</button></>}
-        </div>
-      </div>)}
+      {pageRows.map((request) => {
+        const canModify = canRequest && (user.role === 'Admin' || request.requested_by === user.id);
+        return <div className="record-row" key={request.id}>
+          <div><b>{request.number}</b><small>{request.project_name} · Requested by {request.requested_by_name} · {request.items.map((item) => `${item.code} ${item.quantity} ${item.unit}`).join(', ')}</small><small>{request.notes}</small></div>
+          <div className="record-actions"><span className={`badge ${request.status === 'ISSUED' ? 'ok' : 'bad'}`}>{request.status}</span>
+            {canApprove && request.status === 'PENDING' && <><button onClick={() => act(`/requests/${request.id}/approve`)}>Approve</button><button onClick={() => act(`/requests/${request.id}/reject`)}>Reject</button></>}
+            {canIssue && request.status === 'APPROVED' && <><select aria-label="Issue from warehouse" value={issueWarehouse} onChange={(event) => setIssueWarehouse(event.target.value)}><option value="">Warehouse</option>{warehouses.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}</select><button disabled={!issueWarehouse} onClick={() => issue(request.id)}>Issue</button></>}
+            {canModify && request.status === 'PENDING' && <button onClick={() => startEdit(request)}>Edit</button>}
+            {canModify && ['PENDING', 'REJECTED'].includes(request.status) && <button className="delete-button" onClick={() => remove(request)}>Delete</button>}
+          </div>
+        </div>;
+      })}
       {!requests.length && <p>No material requests yet.</p>}
       {controls}
     </div>
-    {canRequest && <FormCard title="Create Material Request" submitLabel="Submit request" onSubmit={async () => {
-      await client('/requests', { method: 'POST', body: JSON.stringify({ project_id: Number(form.project_id), notes: form.notes, items: [{ material_id: Number(form.material_id), quantity: Number(form.quantity) }] }) });
-      await refresh();
-    }} onClear={() => setForm({ project_id: '', material_id: '', quantity: 1, notes: '' })}><div className="form-grid">
+    {canRequest && <FormCard title={editingId ? 'Edit Material Request' : 'Create Material Request'} submitLabel={editingId ? 'Save changes' : 'Submit request'} onSubmit={saveRequest} onClear={resetForm}><div className="form-grid">
       <Select label="Project / Site" required value={form.project_id} onChange={(value) => setForm({ ...form, project_id: value })} options={projects.map((row) => ({ value: row.id, label: row.name }))} emptyLabel="Select project" />
       <Select label="Material" required value={form.material_id} onChange={(value) => setForm({ ...form, material_id: value })} options={allMaterials.map((row) => ({ value: row.id, label: `${row.code} — ${row.name}` }))} emptyLabel="Select material" />
       <Input label="Quantity" required min="0.01" type="number" value={form.quantity} onChange={(value) => setForm({ ...form, quantity: value })} />
