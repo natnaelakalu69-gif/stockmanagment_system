@@ -516,6 +516,54 @@ for (const [name, table, allowed] of [
     await audit(req.user, 'CREATE', table.slice(0,-1), result.id, nameField);
     res.status(201).json({ id: result.id });
   });
+
+  app.put(`/api/${name}/:id`, allow('Admin'), async (req, res) => {
+    const id = Number(req.params.id);
+    const existing = await scalar(`SELECT * FROM ${table} WHERE id=$1`, [id]);
+    if (!existing) return res.status(404).json({ error: `${name === 'projects' ? 'Project / site' : name[0].toUpperCase() + name.slice(1, -1)} not found` });
+    const nameField = typeof req.body.name === 'string' ? req.body.name.trim() : '';
+    if (!nameField) return res.status(400).json({ error: `${name === 'projects' ? 'Project or site' : name[0].toUpperCase() + name.slice(1, -1)} name is required` });
+    if (table === 'warehouses') {
+      await pool.query('UPDATE warehouses SET name=$1, location=$2 WHERE id=$3', [nameField, typeof req.body.location === 'string' ? req.body.location.trim() : '', id]);
+    } else if (table === 'projects') {
+      await pool.query('UPDATE projects SET name=$1, location=$2, status=$3 WHERE id=$4', [
+        nameField,
+        typeof req.body.location === 'string' ? req.body.location.trim() : '',
+        typeof req.body.status === 'string' && req.body.status.trim() ? req.body.status.trim() : (existing.status || 'Active'),
+        id,
+      ]);
+    } else {
+      await pool.query('UPDATE suppliers SET name=$1, phone=$2, email=$3 WHERE id=$4', [nameField, String(req.body.phone || '').trim(), String(req.body.email || '').trim(), id]);
+    }
+    await audit(req.user, 'UPDATE', table.slice(0, -1), id, nameField);
+    res.json({ ok: true });
+  });
+
+  app.delete(`/api/${name}/:id`, allow('Admin'), async (req, res) => {
+    const id = Number(req.params.id);
+    const existing = await scalar(`SELECT * FROM ${table} WHERE id=$1`, [id]);
+    if (!existing) return res.status(404).json({ error: `${name === 'projects' ? 'Project / site' : name[0].toUpperCase() + name.slice(1, -1)} not found` });
+    if (table === 'warehouses') {
+      const refs = await scalar(`SELECT
+        (SELECT COUNT(*) FROM transactions WHERE warehouse_id=$1)
+        + (SELECT COUNT(*) FROM stock_transfers WHERE source_warehouse_id=$1 OR destination_warehouse_id=$1)
+        + (SELECT COUNT(*) FROM goods_receipts WHERE warehouse_id=$1)
+        + (SELECT COUNT(*) FROM equipment WHERE warehouse_id=$1) AS count`, [id]);
+      if (Number(refs?.count || 0) > 0) return res.status(409).json({ error: 'Warehouse cannot be deleted because it is linked to stock, transfers, receipts, or equipment records' });
+    } else if (table === 'projects') {
+      const refs = await scalar(`SELECT
+        (SELECT COUNT(*) FROM transactions WHERE project_id=$1)
+        + (SELECT COUNT(*) FROM material_requests WHERE project_id=$1)
+        + (SELECT COUNT(*) FROM equipment_assignments WHERE project_id=$1) AS count`, [id]);
+      if (Number(refs?.count || 0) > 0) return res.status(409).json({ error: 'Project / site cannot be deleted because it is linked to transactions, requests, or equipment assignments' });
+    } else {
+      const refs = await scalar(`SELECT COUNT(*) count FROM purchase_orders WHERE supplier_id=$1`, [id]);
+      if (Number(refs?.count || 0) > 0) return res.status(409).json({ error: 'Supplier cannot be deleted because it is linked to purchase orders' });
+    }
+    await pool.query(`DELETE FROM ${table} WHERE id=$1`, [id]);
+    await audit(req.user, 'DELETE', table.slice(0, -1), id, existing.name || String(id));
+    res.json({ ok: true });
+  });
 }
 
 app.get('/api/transactions', async (req, res) => res.json(await query(`SELECT t.*,m.code,m.name,w.name warehouse_name,p.name project_name,u.username created_by_name
