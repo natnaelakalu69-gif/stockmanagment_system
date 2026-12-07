@@ -375,8 +375,8 @@ function PageContent({ page, props, setPage, search, setSearch }) {
     case 'Transfer': return <TransferScreen {...props} />;
     case 'Adjustment': return <AdjustmentScreen {...props} />;
     case 'Stock Return': return <ReturnScreen {...props} />;
-    case 'Projects / Sites': return <EntityScreen title="Projects / Construction Sites" rows={props.projects} endpoint="/projects" fields={['name', 'location']} allowCreate={['Admin', 'Manager', 'Site Engineer'].includes(user.role)} {...props} />;
-    case 'Warehouses': return <EntityScreen title="Warehouses" rows={props.warehouses} endpoint="/warehouses" fields={['name', 'location']} allowCreate={['Admin', 'Storekeeper'].includes(user.role)} {...props} />;
+    case 'Projects / Sites': return <EntityScreen title="Projects / Construction Sites" rows={props.projects} endpoint="/projects" fields={['name', 'location', 'status']} allowCreate={['Admin', 'Manager', 'Site Engineer'].includes(user.role)} allowManage={user.role === 'Admin'} {...props} />;
+    case 'Warehouses': return <EntityScreen title="Warehouses" rows={props.warehouses} endpoint="/warehouses" fields={['name', 'location']} allowCreate={['Admin', 'Storekeeper'].includes(user.role)} allowManage={user.role === 'Admin'} {...props} />;
     case 'Suppliers': return <Suppliers {...props} />;
     case 'Purchase Orders': return <PurchaseOrders {...props} />;
     case 'GRNs': return <GRNs {...props} />;
@@ -1207,25 +1207,57 @@ function ReturnScreen({ api: client, allMaterials, warehouses, projects, transac
   </>;
 }
 
-function EntityScreen({ title, rows, endpoint, fields, allowCreate, api: client, refresh }) {
-  const [form, setForm] = useState({ name: '', location: '', status: 'Active' });
+function EntityScreen({ title, rows, endpoint, fields, allowCreate, allowManage, api: client, refresh }) {
+  const empty = { name: '', location: '', status: 'Active' };
+  const [form, setForm] = useState(empty);
+  const [editing, setEditing] = useState(null);
   const { pageRows, controls } = usePagination(rows);
+  const startEdit = (row) => {
+    setEditing(row.id);
+    setForm({ name: row.name || '', location: row.location || '', status: row.status || 'Active' });
+  };
+  const cancelEdit = () => { setEditing(null); setForm(empty); };
   return <>
-    <div className="panel"><h2>{title}</h2>{rows.length ? <div className="warehouse">{pageRows.map((row) => <div key={row.id}><b>{row.name}</b><span>{row.location || 'Location not set'}{row.status ? ` · ${row.status}` : ''}</span></div>)}</div> : <p>No records yet.</p>}{controls}</div>
-    {allowCreate && <FormCard title={`Add ${title.replace(/s$/, '')}`} submitLabel="Save" onSubmit={async () => {
-      await client(endpoint, { method: 'POST', body: JSON.stringify(form) });
-      setForm({ name: '', location: '', status: 'Active' });
+    <div className="panel">
+      <h2>{title}</h2>
+      {rows.length ? <div className="warehouse">{pageRows.map((row) => (
+        <div key={row.id} className="record-row">
+          <div>
+            <b>{row.name}</b>
+            <span>{row.location || 'Location not set'}{row.status ? ` - ${row.status}` : ''}</span>
+          </div>
+          {allowManage && <div className="actions">
+            <button type="button" className="secondary icon-btn" aria-label="Edit" title="Edit" onClick={() => startEdit(row)}><Pencil size={16} /></button>
+            <button type="button" className="danger icon-btn" aria-label="Delete" title="Delete" onClick={async () => {
+              if (!confirm(`Delete "${row.name}"? This cannot be undone.`)) return;
+              await client(`${endpoint}/${row.id}`, { method: 'DELETE' });
+              if (editing === row.id) cancelEdit();
+              await refresh();
+            }}><Trash2 size={16} /></button>
+          </div>}
+        </div>
+      ))}</div> : <p>No records yet.</p>}
+      {controls}
+    </div>
+    {allowCreate && <FormCard title={editing ? `Edit ${title.replace(/s$/, '')}` : `Add ${title.replace(/s$/, '')}`} submitLabel={editing ? 'Update' : 'Save'} onSubmit={async () => {
+      if (editing) {
+        await client(`${endpoint}/${editing}`, { method: 'PUT', body: JSON.stringify(form) });
+        cancelEdit();
+      } else {
+        await client(endpoint, { method: 'POST', body: JSON.stringify(form) });
+        setForm(empty);
+      }
       await refresh();
-    }} onClear={() => setForm({ name: '', location: '', status: 'Active' })}>
+    }} onClear={cancelEdit}>
       <div className="form-grid">
         <Input label="Name" required value={form.name} onChange={(value) => setForm({ ...form, name: value })} />
         <Input label="Location" value={form.location} onChange={(value) => setForm({ ...form, location: value })} />
         {fields.includes('status') && <Select label="Status" value={form.status} onChange={(value) => setForm({ ...form, status: value })} options={['Active', 'On Hold', 'Completed']} />}
       </div>
+      {editing && <p className="empty-note">Editing an existing record. Click Clear to cancel.</p>}
     </FormCard>}
   </>;
 }
-
 function Suppliers({ api: client, suppliers, refresh, user }) {
   const [form, setForm] = useState({ name: '', phone: '', email: '' });
   const canCreate = ['Admin', 'Procurement'].includes(user.role);
